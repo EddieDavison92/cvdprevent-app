@@ -48,6 +48,7 @@
   "overrides": {
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "minimatch@10": "11.0.10"
   }
 }
