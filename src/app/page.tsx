@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Globe, Heart, BarChart3, List, ArrowRight, Bot } from 'lucide-react';
 import { EnglandSnapshot } from '@/components/landing/england-snapshot';
+import { getEnglandSnapshot } from '@/lib/api/england-snapshot';
 import { Footer } from '@/components/layout/footer';
 import { OrganisationSearch } from '@/components/landing/organisation-search';
 import { ENGLAND_DASHBOARD_HREF } from '@/lib/constants/geography';
@@ -80,7 +81,10 @@ function ExploreLinks() {
   );
 }
 
-export default function HomePage() {
+export const revalidate = 3600;
+
+export default async function HomePage() {
+  const snapshot = await getEnglandSnapshot();
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-b from-[#eaf4fc] via-[#f7fafc] to-white">
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-8 sm:py-12">
@@ -105,7 +109,7 @@ export default function HomePage() {
             <h2 className="mb-2 mt-7 font-semibold text-slate-900">Find a region, ICB, sub-ICB or PCN</h2>
             <OrganisationSearch />
           </section>
-          <EnglandSnapshot />
+          <EnglandSnapshot data={snapshot} />
         </div>
         <ExploreLinks />
         <HomepageExplainer />

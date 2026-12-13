@@ -66,6 +66,8 @@ const MONTHS: Record<string, number> = {
 
 /** Period end date from a formatTimePeriod label: "Jun 22" or "Jul 24 - Jun 25" (uses the end). */
 export function parsePeriodDate(period: string): Date {
+  const full = period.match(/^([A-Za-z]{3})[a-z]*\s+(\d{4})$/);
+  if (full && full[1] in MONTHS) return new Date(Number(full[2]), MONTHS[full[1]], 1);
   const match = period.match(/([A-Za-z]{3})\s*(\d{2})\s*$/);
   if (match && match[1] in MONTHS) {
     return new Date(2000 + parseInt(match[2], 10), MONTHS[match[1]], 1);

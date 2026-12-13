@@ -1,8 +1,12 @@
+import { useState } from 'react';
+import { NHS_COLORS } from '@/lib/constants/colors';
 import type { ReviewPoint } from '@/lib/utils/period-review';
 
 const percent = (value: number) => `${Number(value.toFixed(2))}%`;
 
-export function ReviewChart({ points, baselineName }: { points: ReviewPoint[]; baselineName?: string }) {
+export function ReviewChart({ points }: { points: ReviewPoint[] }) {
+  const [cursor, setCursor] = useState<number | null>(null);
+  const active = cursor === null ? null : points[cursor];
   const values = points.flatMap(p => [p.area, p.baseline]).filter((v): v is number => v !== null);
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -25,28 +29,43 @@ export function ReviewChart({ points, baselineName }: { points: ReviewPoint[]; b
           {label}
         </span>
       ))}
-      <svg className="absolute inset-0 h-full w-full overflow-visible" role="img"
-        aria-label={points.map(p => `${p.label}: ${p.area == null ? 'unavailable' : percent(p.area)}${baselineName ? `, ${baselineName} ${p.baseline == null ? 'unavailable' : percent(p.baseline)}` : ''}`).join('. ')}>
-        {(['baseline', 'area'] as const).map(key => (
-          <g key={key} stroke={key === 'area' ? '#005eb8' : '#775096'} strokeWidth={key === 'area' ? 2.75 : 2}>
-            {points.map((point, i) => {
-              const value = point[key];
-              const previous = points[i - 1]?.[key];
-              if (value === null) return null;
-              return (
-                <g key={point.label}>
-                  <title>{point.label} · {key === 'area' ? 'Result' : baselineName} {percent(value)}</title>
-                  {previous != null && (
-                    <line x1={x(i - 1)} x2={x(i)} y1={y(previous)} y2={y(value)}
-                      strokeDasharray={key === 'area' ? undefined : '5 4'} />
-                  )}
-                  <circle cx={x(i)} cy={y(value)} r={i === points.length - 1 ? 4.5 : 3} fill="white" />
-                </g>
-              );
-            })}
-          </g>
-        ))}
+      <svg className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+        {points.map(({ label, area }, i) => {
+          if (area === null) return null;
+          const previous = points[i - 1]?.area;
+          return (
+            <g key={label} stroke={NHS_COLORS.blue} strokeWidth={2}>
+              {previous != null && <line x1={x(i - 1)} x2={x(i)} y1={y(previous)} y2={y(area)} />}
+              <circle cx={x(i)} cy={y(area)} r={i === cursor ? 4.5 : 2.5} fill={NHS_COLORS.blue} />
+            </g>
+          );
+        })}
       </svg>
+      <input type="range" min={0} max={points.length - 1} value={cursor ?? points.length - 1}
+        aria-label="England results by quarter" aria-valuetext={describe(active ?? points.at(-1)!)}
+        className="absolute inset-0 m-0 h-full w-full cursor-crosshair opacity-0"
+        onChange={event => setCursor(Number(event.target.value))}
+        onPointerMove={event => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setCursor(Math.max(0, Math.min(points.length - 1, Math.round((event.clientX - box.left) / box.width * (points.length - 1)))));
+        }}
+        onPointerLeave={event => { if (event.pointerType === 'mouse') setCursor(null); }}
+        onFocus={() => setCursor(current => current ?? points.length - 1)}
+        onBlur={() => setCursor(null)}
+        onKeyDown={event => { if (event.key === 'Escape') setCursor(null); }}
+      />
+      {active && cursor !== null && (
+        <div style={{ left: x(cursor) }} className="pointer-events-none absolute inset-y-0 border-l border-dashed border-nhs-mid-grey">
+          <div role="tooltip" className={`absolute top-2 rounded-md border bg-white p-2 text-xs whitespace-nowrap text-nhs-dark-grey shadow-md ${cursor >= points.length / 2 ? 'right-2' : 'left-2'}`}>
+            <strong className="block">{active.label}</strong>
+            England {active.area == null ? 'unavailable' : percent(active.area)}
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function describe(point: ReviewPoint) {
+  return `${point.label}, ${point.area == null ? 'unavailable' : percent(point.area)}`;
 }

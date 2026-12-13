@@ -11,7 +11,8 @@ import { downloadCSV } from '@/lib/utils/csv';
 import { buildUrl } from '@/lib/utils/url';
 import { buildPeriodReview, changeSince, type ReviewRow, type ReviewWindow } from '@/lib/utils/period-review';
 import { COMPARISON_TOLERANCE } from '@/lib/constants/comparison';
-import { ReviewChart } from '@/components/charts/review-chart';
+import { TrendSection } from '@/components/indicator-detail/trend-section';
+import { GroupReview } from './group-review';
 
 interface PeriodReviewProps {
   indicators: IndicatorWithData[];
@@ -27,7 +28,7 @@ function Result({ name, row, field }: { name: string; row: ReviewRow; field: 'ar
   return (
     <tr className="grid grid-cols-3 gap-y-1 border-t border-slate-100 py-2 text-left tabular-nums sm:table-row sm:text-right">
       <th scope="row" className="col-span-3 pr-2 text-left font-medium sm:py-2">
-        <span className={cn('mr-1.5 inline-block w-4 align-middle border-t-[3px]', field === 'area' ? 'border-nhs-blue' : 'border-dashed border-[#775096]')} />
+        <span className={cn('mr-1.5 inline-block w-4 align-middle border-t-[3px]', field === 'area' ? 'border-nhs-blue' : 'border-nhs-dark-grey')} />
         {name}
       </th>
       <td className="font-semibold"><span className="block font-normal text-slate-600 sm:hidden">{row.points.at(-1)!.label}</span>{value.toFixed(2)}%</td>
@@ -37,8 +38,9 @@ function Result({ name, row, field }: { name: string; row: ReviewRow; field: 'ar
   );
 }
 
-function ReviewDetail({ row, name, comparison, window }: {
-  row: ReviewRow; name: string; comparison?: string; window: ReviewWindow;
+function ReviewDetail({ row, name, comparison, window, indicator, baseline, period }: {
+  row: ReviewRow; name: string; comparison?: string; window: ReviewWindow; indicator: IndicatorWithData;
+  baseline?: IndicatorWithData; period: TimePeriod;
 }) {
   const params = useSearchParams();
   const start = row.points.at(window === 'year' ? -5 : -2)!;
@@ -51,13 +53,19 @@ function ReviewDetail({ row, name, comparison, window }: {
     <div className="min-w-0 px-4 py-4 sm:px-6" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
         <span>{row.code} · {row.lowerIsBetter ? 'Lower' : 'Higher'} is better</span>
-        <Link href={buildUrl(`/dashboard/${row.id}`, params)} className="inline-flex items-center gap-1 font-semibold text-nhs-blue hover:underline">
-          Indicator details <ArrowRight className="size-4" aria-hidden />
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <GroupReview name={name} comparison={comparison} window={window} indicator={indicator} baseline={baseline} period={period} />
+          <Link href={buildUrl(`/dashboard/${row.id}`, params)} className="inline-flex items-center gap-1 font-semibold text-nhs-blue hover:underline">
+            Indicator details <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </div>
       </div>
       <h3 className="mt-2 text-lg font-semibold leading-snug text-slate-950">{row.title}</h3>
       <p className="mt-1 text-sm text-slate-600">{row.definition}</p>
-      <ReviewChart points={row.points} baselineName={comparison} />
+      <TrendSection compact indicator={indicator} areaName={name} baselineName={comparison} isEngland={!comparison}
+        areaTrendData={row.points.map(p => ({ period: p.label, value: p.area }))}
+        baselineTrendData={comparison ? row.points.map(p => ({ period: p.label, value: p.baseline })) : []}
+      />
       <table className="block w-full text-xs text-slate-800 sm:table sm:text-sm">
         <thead className="hidden text-right text-xs text-slate-600 sm:table-header-group">
           <tr>
@@ -112,8 +120,8 @@ export function PeriodReview({ indicators, area, period, comparison }: PeriodRev
     [indicators, period, window, comparison?.indicators],
   );
   const groups = [
-    { label: comparison ? 'Lost ground' : 'Declined', rows: rows.filter(r => r.progress < -COMPARISON_TOLERANCE) },
-    { label: comparison ? 'Gained ground' : 'Improved', rows: rows.filter(r => r.progress > COMPARISON_TOLERANCE).reverse() },
+    { label: comparison ? 'Less progress' : 'Declined', rows: rows.filter(r => r.progress < -COMPARISON_TOLERANCE) },
+    { label: comparison ? 'More progress' : 'Improved', rows: rows.filter(r => r.progress > COMPARISON_TOLERANCE).reverse() },
     { label: 'Similar', rows: rows.filter(r => Math.abs(r.progress) <= COMPARISON_TOLERANCE) },
   ];
   const selectedGroup = groups.findIndex(g => g.rows.some(row => row.code === code));
@@ -128,7 +136,7 @@ export function PeriodReview({ indicators, area, period, comparison }: PeriodRev
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
         <div>
           <h2 id="review-title" className="text-lg font-semibold text-nhs-dark-blue">
-            {comparison ? `Change against ${comparison.name}` : 'Change across England'}
+            {comparison ? `Progress compared with ${comparison.name}` : 'Change across England'}
           </h2>
           <p className="text-sm text-slate-600">
             {first && `${first.label} to ${selected.points.at(-1)!.label} · `}
@@ -147,7 +155,7 @@ export function PeriodReview({ indicators, area, period, comparison }: PeriodRev
           </div>
           <button type="button" disabled={!rows.length} className="flex items-center gap-1 text-sm font-medium text-nhs-blue hover:underline disabled:opacity-40"
             onClick={() => exportReview(rows, area, window, comparison?.name)} aria-label="Download all matched results as CSV">
-            <Download aria-hidden className="size-4" /> CSV
+            <Download aria-hidden className="size-4" /> All results
           </button>
         </div>
       </div>
@@ -186,7 +194,9 @@ export function PeriodReview({ indicators, area, period, comparison }: PeriodRev
               ))}
             </div>
           </div>
-          <ReviewDetail row={selected} name={getAreaDisplayName(area)} comparison={comparison?.name} window={window} />
+          <ReviewDetail row={selected} name={getAreaDisplayName(area)} comparison={comparison?.name} window={window}
+            indicator={indicators.find(item => item.IndicatorCode === selected.code)!}
+            baseline={comparison?.indicators.find(item => item.IndicatorCode === selected.code)} period={period} />
         </div>
       )}
       <p className="border-t border-slate-200 px-4 py-2 text-xs leading-5 text-slate-600">

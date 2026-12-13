@@ -25,8 +25,8 @@ The interface is designed for analysts, commissioners and improvement teams who 
 | Trends | Compare recent movement across indicators |
 | Clinical pathways | Follow detection, diagnosis, monitoring, treatment, control and outcomes by condition |
 | Indicator detail | Inspect time series, peers, population breakdowns and a national map |
-| Indicators | Browse the indicator catalogue by clinical domain and condition |
-| Benchmarks | Compare and rank organisations across a selected indicator set |
+| Indicators | Search by code, name or condition and select up to six indicators for comparison |
+| Benchmarks | Pin an area and switch between results and gaps against England or a parent organisation |
 
 Search is available from the header or with <kbd>Ctrl</kbd>+<kbd>K</kbd>. Dashboard state and benchmark filters are stored in the URL where possible, so views can be bookmarked and shared.
 
@@ -46,7 +46,15 @@ These rules are presentation logic, not statistical significance tests. The offi
 
 The local overview and England trends start with a year-on-year comparison. Switch to the previous quarter to check recent movement. The ranking uses standard percentage indicators with a reviewed direction and excludes recorded prevalence. It requires a published Persons value at both ends of the selected interval for each area. A missing quarter leaves a gap in the chart.
 
-For a local area, the ranking subtracts the comparator's change from the local change. For England it uses the national change alone. The sign reverses when lower is better. Values within 0.5 percentage points of zero count as similar. An area can improve and still lose ground if its comparator improves faster. The CSV includes all matched measures and the underlying values.
+For a local area, the ranking subtracts the comparator's change from the local change. For England it uses the national change alone. The sign reverses when lower is better. Values within 0.5 percentage points of zero count as similar. An area can improve and still make less progress than its comparator. The CSV includes all matched measures and the underlying values.
+
+Use Compare groups to inspect the eligible population, confidence intervals and change for each group. The gap compares the same group in both areas. These figures are unadjusted.
+
+### Benchmark scores
+
+Scores average an area's percentile positions across available measures with a reviewed direction. They exclude recorded prevalence and measures with fewer than two area results. Tied results share the mean percentile of their positions. The table shows how many measures contributed to an incomplete score. Searching or pinning an area leaves the peer group unchanged.
+
+The homepage pre-renders three national series and revalidates hourly. The chart is present in the HTML before JavaScript loads.
 
 ## Data source and coverage
 

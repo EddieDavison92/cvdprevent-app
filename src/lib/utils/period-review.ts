@@ -25,9 +25,17 @@ export interface ReviewRow {
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-function monthIndex(date: string) {
+export function monthIndex(date: string) {
   const d = new Date(date);
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
+}
+
+export function reviewQuarters(period: TimePeriod) {
+  const end = monthIndex(period.EndDate);
+  return Array.from({ length: 9 }, (_, i) => {
+    const month = end - (8 - i) * 3;
+    return { month, label: dateFormat.format(Date.UTC(Math.floor(month / 12), month % 12, 1)) };
+  });
 }
 
 function observations(category: IndicatorCategoryData | undefined, period: TimePeriod) {
@@ -57,11 +65,7 @@ export function buildPeriodReview(
   window: ReviewWindow,
   baseline?: IndicatorWithData[],
 ) {
-  const end = monthIndex(period.EndDate);
-  const months = Array.from({ length: 9 }, (_, i) => {
-    const month = end - (8 - i) * 3;
-    return { month, label: dateFormat.format(Date.UTC(Math.floor(month / 12), month % 12, 1)) };
-  });
+  const months = reviewQuarters(period);
   const comparison = new Map(baseline?.map(item => [item.IndicatorCode, item]));
   const rows: ReviewRow[] = [];
   let eligible = 0;

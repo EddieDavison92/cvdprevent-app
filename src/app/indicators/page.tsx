@@ -1,217 +1,206 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { ArrowRight, ChevronRight, Search, X } from 'lucide-react';
 import { Header } from '@/components/layout/header';
 import { Footer } from '@/components/layout/footer';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Activity, SearchX, Pill, Target, ClipboardCheck, HeartPulse, List, ChevronRight, CircleHelp,
-} from 'lucide-react';
-import { useLatestTimePeriod } from '@/lib/hooks/use-time-periods';
-import { useAreaIndicators, getPersonsData } from '@/lib/hooks/use-area-indicators';
-import { getDashboardSections, type SectionType } from '@/lib/constants/indicator-sections';
-import { formatValue, extractCondition } from '@/lib/utils/format';
 import { ApiUnavailable } from '@/components/api-status-banner';
+import { TrendSparkline } from '@/components/charts/trend-sparkline';
+import { useLatestTimePeriod } from '@/lib/hooks/use-time-periods';
+import { useIndicators } from '@/lib/hooks/use-indicator-data';
+import { useAreaIndicators, getPersonsData } from '@/lib/hooks/use-area-indicators';
+import { getDashboardSections } from '@/lib/constants/indicator-sections';
+import { ENGLAND_AREA_ID } from '@/lib/constants/geography';
+import { SYSTEM_LEVELS } from '@/lib/api/types';
+import { cleanIndicatorTitle } from '@/lib/seo';
+import { extractCondition, formatValue, getConditionDisplayName } from '@/lib/utils/format';
+import { benchmarkDirection, formatGap, MAX_COMPARISONS, selectedCodes } from '@/lib/utils/benchmarks';
+import { monthIndex, reviewQuarters } from '@/lib/utils/period-review';
 import { cn } from '@/lib/utils';
 
-const SECTION_ICONS: Record<SectionType, React.ComponentType<{ className?: string }>> = {
-  prevalence: Activity,
-  detection: SearchX,
-  treatment: Pill,
-  control: Target,
-  monitoring: ClipboardCheck,
-  outcomes: HeartPulse,
-  other: CircleHelp,
-};
-
 export default function IndicatorsIndexPage() {
-  const searchParams = useSearchParams();
-  const [conditionFilter, setConditionFilter] = useState<string | null>(null);
+  const params = useSearchParams();
+  const [condition, setCondition] = useState('');
+  const [stage, setStage] = useState('');
+  const [query, setQuery] = useState('');
+  const [selection, setSelection] = useState(() => selectedCodes(params.get('codes')));
+  const standard = useLatestTimePeriod('standard');
+  const outcome = useLatestTimePeriod('outcome');
+  const standardList = useIndicators(standard.data?.TimePeriodID, SYSTEM_LEVELS.ENGLAND);
+  const outcomeList = useIndicators(outcome.data?.TimePeriodID, SYSTEM_LEVELS.ENGLAND);
+  const standardResults = useAreaIndicators(standard.data?.TimePeriodID, ENGLAND_AREA_ID);
+  const outcomeResults = useAreaIndicators(outcome.data?.TimePeriodID, ENGLAND_AREA_ID);
+  const error = [standard, outcome, standardList, outcomeList, standardResults, outcomeResults].some(q => q.isError);
+  const loading = standard.isLoading || standardList.isLoading || outcomeList.isLoading;
 
-  const { data: stdPeriod, isError: isPeriodError } = useLatestTimePeriod('standard');
-  const { data: outPeriod } = useLatestTimePeriod('outcome');
+  // Keep the catalogue searchable while the larger results requests are in flight.
+  const items = useMemo(() => {
+    const datasets = [
+      { list: standardList.data, period: standard.data, results: standardResults.data },
+      { list: outcomeList.data, period: outcome.data, results: outcomeResults.data },
+    ];
+    return datasets.flatMap(({ list, results, period }) => {
+      if (!period) return [];
+      const quarters = reviewQuarters(period);
+      return (list ?? results ?? []).map(indicator => {
+        const record = results?.find(r => r.IndicatorCode === indicator.IndicatorCode);
+        const persons = record && getPersonsData(record);
+        const value = persons?.Data.Value ?? null;
+        const history = new Map(persons?.TimeSeries.map(p => [monthIndex(p.EndDate), p.Value]));
+        const values = quarters.map(q => history.get(q.month) ?? null);
+        values[values.length - 1] = value;
+        const year = values.at(-5);
+        const change = value == null || year == null ? null : Number((value - year).toFixed(6));
+        const title = cleanIndicatorTitle(indicator.IndicatorShortName);
+        const condition = extractCondition(title);
+        const search = [title, indicator.IndicatorName, indicator.IndicatorCode, getConditionDisplayName(condition)].join(' ').toLowerCase();
+        return { indicator, condition, title, search, value, change, values, code: indicator.IndicatorCode };
+      });
+    });
+  }, [standardList.data, outcomeList.data, standardResults.data, outcomeResults.data, standard.data, outcome.data]);
 
-  const { data: engStdInds, isLoading: isLoadingStd, isError: isStdError } = useAreaIndicators(stdPeriod?.TimePeriodID, 1);
-  const { data: engOutInds, isLoading: isLoadingOut, isError: isOutError } = useAreaIndicators(outPeriod?.TimePeriodID, 1);
-
-  const isDataError = isPeriodError || isStdError || isOutError;
-
-  const allIndicators = useMemo(
-    () => [...(engStdInds ?? []), ...(engOutInds ?? [])],
-    [engStdInds, engOutInds],
-  );
-  const isLoading = isLoadingStd || isLoadingOut;
-  const dashboardSections = useMemo(() => getDashboardSections(allIndicators), [allIndicators]);
-
-  // Build flat indicator list with section info
-  const indicators = useMemo(() => {
-    const result: {
-      id: number; code: string; shortName: string; condition: string;
-      value: number | null; format: string; sectionId: SectionType; sectionName: string;
-    }[] = [];
-
-    for (const section of dashboardSections) {
-      for (const code of section.indicatorCodes) {
-        const ind = allIndicators.find(i => i.IndicatorCode === code);
-        if (!ind) continue;
-        const persons = getPersonsData(ind);
-        result.push({
-          id: ind.IndicatorID,
-          code: ind.IndicatorCode,
-          shortName: ind.IndicatorShortName.replace(/\s*\(CVDP\d+[A-Z]+\)/, '').trim(),
-          condition: extractCondition(ind.IndicatorShortName),
-          value: persons?.Data.Value ?? null,
-          format: ind.FormatDisplayName,
-          sectionId: section.id,
-          sectionName: section.name,
-        });
-      }
-    }
-    return result;
-  }, [allIndicators, dashboardSections]);
-
-  // Unique conditions for filter pills
-  const conditions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const ind of indicators) {
-      counts.set(ind.condition, (counts.get(ind.condition) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([name, count]) => ({ name, count }));
-  }, [indicators]);
-
-  // Filter + group by section
-  const sections = useMemo(() => {
-    const filtered = conditionFilter
-      ? indicators.filter(ind => ind.condition === conditionFilter)
-      : indicators;
-
-    return dashboardSections
-      .map(section => ({
-        ...section,
-        indicators: filtered.filter(ind => ind.sectionId === section.id),
-      }))
-      .filter(s => s.indicators.length > 0);
-  }, [indicators, conditionFilter, dashboardSections]);
-
-  const buildHref = (indicatorId: number) => {
-    const params = new URLSearchParams();
-    const level = searchParams.get('level');
-    const parent = searchParams.get('parent');
-    if (level) params.set('level', level);
-    if (parent) params.set('parent', parent);
-    const qs = params.toString();
-    return qs ? `/indicators/${indicatorId}?${qs}` : `/indicators/${indicatorId}`;
-  };
-
-  const visibleCount = sections.reduce((sum, s) => sum + s.indicators.length, 0);
+  const stages = getDashboardSections(items.map(item => item.indicator));
+  const conditions = [...new Set(items.map(item => item.condition))].sort();
+  const matches = items.filter(item => (!condition || condition === item.condition)
+    && query.toLowerCase().trim().split(/\s+/).every(word => item.search.includes(word)));
+  const sections = stages.map(s => ({
+    ...s, items: matches.filter(item => s.indicatorCodes.includes(item.code)),
+  }));
+  const visible = sections.filter(s => s.items.length && (!stage || s.id === stage));
+  const count = visible.reduce((n, s) => n + s.items.length, 0);
+  const context = new URLSearchParams();
+  for (const key of ['level', 'parent']) {
+    const value = params.get(key);
+    if (value) context.set(key, value);
+  }
+  const benchmark = new URLSearchParams(context);
+  benchmark.set('codes', selection.join(','));
+  const toggle = (code: string) => setSelection(prev => prev.includes(code)
+    ? prev.filter(c => c !== code) : [...prev, code].slice(0, MAX_COMPARISONS));
 
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-
-      <main className="flex-1 bg-nhs-pale-grey/30 p-4 sm:p-6">
-        <div className="mx-auto max-w-4xl">
-          {/* Header */}
-          <div className="mb-6">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-nhs-blue/10">
-                <List className="h-5 w-5 text-nhs-blue" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-nhs-dark-blue">Indicators</h1>
-                <p className="text-sm text-gray-500">
-                  {isLoading ? 'Loading...' : `${indicators.length} indicators across ${dashboardSections.length} domains`}
-                </p>
-              </div>
+      <main className="flex-1 bg-slate-50 px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl space-y-5">
+          <header className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-nhs-dark-blue">Indicators</h1>
+              <p className="mt-1 text-sm text-slate-600">Explore national results or select up to {MAX_COMPARISONS} measures to compare areas.</p>
             </div>
+            <div className="text-xs leading-5 text-slate-600">
+              {standard.data && <p>Standard · {standard.data.TimePeriodName}</p>}
+              {outcome.data && <p>Outcomes · {outcome.data.TimePeriodName}</p>}
+            </div>
+          </header>
+          {error && <ApiUnavailable />}
+          <div className="grid grid-cols-2 gap-2 rounded-xl border bg-white p-3 shadow-sm sm:grid-cols-[1fr_12rem_12rem] lg:grid-cols-[1fr_16rem]">
+            <label className="relative col-span-2 sm:col-span-1">
+              <Search aria-hidden className="absolute top-3 left-3 size-4 text-slate-500" />
+              <input type="search" aria-label="Search indicators" placeholder="Search by name, condition or code" value={query} onChange={e => setQuery(e.target.value)}
+                className="h-10 w-full rounded-lg border bg-slate-50 pr-3 pl-9 text-sm focus:outline-nhs-blue" />
+            </label>
+            <select aria-label="Condition" value={condition} onChange={e => setCondition(e.target.value)}
+              className="h-10 min-w-0 rounded-lg border px-2 text-sm">
+              <option value="">All conditions</option>
+              {conditions.map(c => <option key={c} value={c}>{getConditionDisplayName(c)}</option>)}
+            </select>
+            <select aria-label="Pathway stage" value={stage} onChange={e => setStage(e.target.value)}
+              className="h-10 min-w-0 rounded-lg border px-2 text-sm lg:hidden">
+              <option value="">All stages</option>
+              {sections.map(s => <option key={s.id} value={s.id}>{s.name} ({s.items.length})</option>)}
+            </select>
           </div>
-
-          {isDataError && <ApiUnavailable className="mb-5" />}
-
-          {/* Condition filters */}
-          {conditions.length > 0 && (
-            <div className="mb-5 -mx-1 overflow-x-auto [scrollbar-width:thin] sm:overflow-visible">
-              <div className="flex w-max min-w-full items-center gap-1.5 px-1 sm:w-auto sm:flex-wrap">
-                <button
-                  onClick={() => setConditionFilter(null)}
-                  className={cn(
-                    'shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
-                    !conditionFilter ? 'bg-nhs-dark-blue text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border',
-                  )}
-                >
-                  All ({indicators.length})
-                </button>
-                {conditions.map(c => (
-                  <button
-                    key={c.name}
-                    onClick={() => setConditionFilter(conditionFilter === c.name ? null : c.name)}
-                    className={cn(
-                      'shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
-                      conditionFilter === c.name ? 'bg-nhs-dark-blue text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border',
-                    )}
-                  >
-                    {c.name} ({c.count})
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Sections */}
-          {isLoading ? (
-            <div className="space-y-6">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i}>
-                  <Skeleton className="h-5 w-32 mb-2" />
-                  <Skeleton className="h-24 rounded-lg" />
+          <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)]">
+            <aside className="sticky top-20 hidden space-y-4 lg:block">
+              <div className="rounded-xl border bg-white p-2">
+                <h2 className="px-3 py-2 text-xs font-semibold text-slate-600">Pathway stage</h2>
+                <div className="flex flex-wrap gap-1 lg:block">
+                  {[{ id: '', name: 'All stages', items: matches, color: '#003087' }, ...sections].map(s => (
+                    <button key={s.id} type="button" aria-pressed={stage === s.id} onClick={() => setStage(s.id)}
+                      className="flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-slate-700 hover:bg-slate-50 aria-pressed:bg-blue-50 aria-pressed:font-semibold aria-pressed:text-nhs-dark-blue lg:w-full lg:px-3 lg:py-3 lg:text-sm">
+                      <span className="size-2 rounded-full" style={{ background: s.color }} aria-hidden />
+                      {s.name}<span className="ml-auto tabular-nums">{s.items.length}</span>
+                    </button>
+                  ))}
                 </div>
+              </div>
+              <p className="text-xs leading-5 text-slate-600">Each line shows up to two years on its own scale. Change compares the same quarter last year. pp = percentage points.</p>
+            </aside>
+            <div className="min-w-0 space-y-5 pb-20">
+              {loading && !items.length ? <Skeleton className="h-72 w-full" /> : (
+                <div className="flex items-center justify-between text-sm text-slate-600">
+                  <span aria-live="polite">{count} of {items.length} indicators</span>
+                  {(query || condition || stage) && <button className="font-medium text-nhs-blue" onClick={() => { setQuery(''); setStage(''); setCondition(''); }}>Clear filters</button>}
+                </div>
+              )}
+              {!loading && !count && !error && <p className="rounded-xl border bg-white p-6">No matching indicators. Try another term or clear filters.</p>}
+              <p className="text-xs text-slate-600 lg:hidden">Annual change in percentage points (pp) or rate units.</p>
+              {visible.map(s => (
+                <section key={s.id} className="overflow-hidden rounded-xl border bg-white shadow-sm">
+                  <div className="grid grid-cols-[1fr_6rem_1rem] items-center gap-2 border-b bg-slate-100/75 px-4 py-3 text-right text-xs text-slate-600 sm:grid-cols-[1fr_6rem_6rem_7rem_1rem]">
+                    <h2 className="text-left text-base font-semibold text-nhs-dark-blue">{s.name}</h2>
+                    <span className="hidden text-center sm:block">Trend</span><span>England</span>
+                    <span className="hidden sm:block">Year change</span>
+                  </div>
+                  <ul className="divide-y">
+                    {s.items.map(({ indicator, title, value, change, values, code }) => {
+                      const direction = benchmarkDirection(indicator);
+                      const format = indicator.FormatDisplayName;
+                      const unit = format.includes('%') ? ' pp' : '';
+                      const checked = selection.includes(code);
+                      const trend = change === null || !direction || change === 0 ? 'text-slate-600'
+                        : (change > 0) === (direction === 'higher') ? 'text-teal-800' : 'text-rose-800';
+                      const delta = <span className={cn('text-xs font-medium tabular-nums sm:text-sm', trend)}>
+                        {change == null ? '—' : formatGap(change) + unit}
+                      </span>;
+                      return (
+                        <li key={code} className={cn('flex items-center hover:bg-slate-50', checked && 'bg-blue-50')}>
+                          <label className="grid size-11 shrink-0 place-items-center">
+                            <input type="checkbox" aria-label={`Compare ${title}`} checked={checked} disabled={!checked && selection.length >= MAX_COMPARISONS}
+                              onChange={() => toggle(code)} className="size-4 accent-nhs-blue" />
+                          </label>
+                          <Link href={`/indicators/${indicator.IndicatorID}${context.size ? '?' + context : ''}`}
+                            className="grid flex-1 grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-2 py-3 pr-4 text-right sm:grid-cols-[minmax(0,1fr)_6rem_6rem_7rem_1rem]">
+                            <div className="text-left">
+                              <p className="text-sm font-medium text-slate-900">{title}</p>
+                              <p className="mt-1 text-xs text-slate-500">{code} · {direction ? (direction === 'higher' ? 'Higher' : 'Lower') + ' is better' : 'Descriptive'}{!unit && ` · ${format}`}</p>
+                            </div>
+                            <div className="hidden justify-center sm:flex">
+                              {values.every(v => v !== null) ? <TrendSparkline values={values} color="#005eb8" /> : <span className="text-xs text-slate-500">—</span>}
+                            </div>
+                            <div className="text-sm font-semibold tabular-nums text-slate-900">
+                              {value != null ? formatValue(value, format) : (s.id === 'outcomes' ? outcomeResults : standardResults).isLoading ? '…' : '—'}
+                              <div className="sm:hidden"><span className="sr-only">Year change </span>{delta}</div>
+                            </div>
+                            <div className="hidden sm:block">{delta}</div>
+                            <ChevronRight className="size-4 text-slate-400" aria-hidden />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               ))}
             </div>
-          ) : visibleCount === 0 ? (
-            <div className="flex h-40 items-center justify-center text-gray-500">
-              No indicators match this filter
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {sections.map(section => {
-                const Icon = SECTION_ICONS[section.id];
-                return (
-                  <div key={section.id}>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <Icon className="h-3.5 w-3.5 text-gray-500" />
-                      <h2 className="text-sm font-semibold text-gray-700">{section.name}</h2>
-                      <span className="text-xs text-gray-500">({section.indicators.length})</span>
-                      <span className="ml-auto text-[10px] font-medium text-gray-500 uppercase tracking-wider">England</span>
-                    </div>
-
-                    <div className="rounded-lg border bg-white divide-y">
-                      {section.indicators.map(ind => (
-                        <Link
-                          key={ind.id}
-                          href={buildHref(ind.id)}
-                          className="flex min-h-12 items-center gap-3 px-3 py-2.5 hover:bg-gray-50 transition-colors group"
-                        >
-                          <code className="text-[10px] text-gray-500 font-mono w-[90px] shrink-0">{ind.code}</code>
-                          <span className="text-sm text-gray-900 flex-1 min-w-0 truncate">{ind.shortName}</span>
-                          <span className="text-sm font-semibold text-nhs-blue tabular-nums shrink-0">
-                            {ind.value != null ? formatValue(ind.value, ind.format) : '—'}
-                          </span>
-                          <ChevronRight className="h-3.5 w-3.5 text-gray-300 group-hover:text-gray-500 shrink-0" />
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+          </div>
+          {selection.length > 0 && (
+            <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-xl bg-nhs-dark-blue p-3 text-sm text-white shadow-xl">
+              <span aria-live="polite">{selection.length} of {MAX_COMPARISONS} selected</span>
+              {selection.map(code => (
+                <button key={code} onClick={() => toggle(code)} aria-label={`Remove ${code}`} className="hidden items-center gap-1 rounded bg-white/15 px-2 py-1 text-xs lg:flex">
+                  {code} <X className="size-3" aria-hidden />
+                </button>
+              ))}
+              <button className="ml-auto px-2 text-xs underline" onClick={() => setSelection([])}>Clear</button>
+              <Link href={`/benchmarks?${benchmark}`} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 font-semibold text-nhs-dark-blue">Compare areas <ArrowRight className="size-4" aria-hidden /></Link>
             </div>
           )}
         </div>
       </main>
-
       <Footer />
     </div>
   );
