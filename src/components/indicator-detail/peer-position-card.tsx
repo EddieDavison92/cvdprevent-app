@@ -145,7 +145,7 @@ export function PeerPositionCard({ indicator, areaName, areaValue, peerValues, s
             status={status}
             formatDisplayName={indicator.FormatDisplayName}
           />
-          <div className="relative mt-1 flex justify-between text-[10px] tabular-nums text-gray-400">
+          <div className="relative mt-1 flex justify-between text-[11px] tabular-nums text-gray-600">
             <span>Lowest {fmt(stats.min)}</span>
             {/* Median excludes the area itself when computed from raw values */}
             {/* Anchored under the median tick, clamped clear of the end labels */}

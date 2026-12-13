@@ -25,6 +25,7 @@ interface TrendSectionProps {
   timePeriod?: string;
   isLoading?: boolean;
   isEngland?: boolean;
+  compact?: boolean;
 }
 
 export function TrendSection({
@@ -37,6 +38,7 @@ export function TrendSection({
   timePeriod,
   isLoading,
   isEngland,
+  compact,
 }: TrendSectionProps) {
   const formatFn = useMemo(() => (v: number) => formatValue(v, indicator.FormatDisplayName), [indicator.FormatDisplayName]);
 
@@ -147,7 +149,7 @@ export function TrendSection({
       ...(timePeriod ? [['Period', timePeriod] as [string, string]] : []),
     ],
     fullscreen: {
-      title: 'Performance Over Time',
+      title: 'Performance over time',
       description: indicator.IndicatorShortName,
       chart: (
         <LineChart
@@ -163,19 +165,19 @@ export function TrendSection({
   });
 
   return (
-    <Card className="gap-2 py-4">
-      <CardHeader className="gap-1">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-lg">Performance Over Time</CardTitle>
-          {hasData && actions}
+    <Card className={compact ? 'gap-0 border-0 py-0 shadow-none' : 'gap-2 py-4'}>
+      <CardHeader className={compact ? 'gap-0 px-0' : 'gap-1'}>
+        <div className="flex flex-wrap items-center justify-between">
+          <CardTitle className={compact ? 'text-sm' : 'text-lg'}>Performance over time</CardTitle>
+          {hasData && !isLoading && actions}
         </div>
-        <CardDescription className="text-xs">
+        {!compact && <CardDescription className="text-xs">
           {indicator.IndicatorShortName}
-        </CardDescription>
+        </CardDescription>}
       </CardHeader>
-      <CardContent>
+      <CardContent className={compact ? 'px-0' : undefined}>
         {isLoading ? (
-          <div className="flex h-[300px] items-center justify-center text-gray-400">
+          <div className="flex h-[300px] items-center justify-center text-gray-600">
             Loading...
           </div>
         ) : !hasData ? (
@@ -190,7 +192,7 @@ export function TrendSection({
                 series={series}
                 yAxisLabel={indicator.AxisCharacter}
                 formatValue={formatFn}
-                height={300}
+                height={compact ? 218 : 300}
                 diffSuffix={fmtDisplay.includes('%') ? 'pp' : ''}
               />
             }

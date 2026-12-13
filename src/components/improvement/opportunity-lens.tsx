@@ -150,7 +150,7 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
             <span>
               <span className="block text-sm font-semibold tabular-nums text-gray-900">{formatNumber(patients ?? 0)}</span>
               {toMedian !== null && (
-                <span className="block text-[10px] tabular-nums text-gray-400">{toMedian > 0 ? `${formatNumber(toMedian)} to median` : 'above median'}</span>
+                <span className="block text-[11px] tabular-nums text-gray-600">{toMedian > 0 ? `${formatNumber(toMedian)} to median` : 'above median'}</span>
               )}
             </span>
           </div>
@@ -159,7 +159,7 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
             <MobileLabel>Our result</MobileLabel>
             <span>
               <span className="block text-sm font-semibold tabular-nums text-gray-900">{formatValue(row.value, fmt)}</span>
-              <span className="block text-[10px] tabular-nums text-gray-400">
+              <span className="block text-[11px] tabular-nums text-gray-600">
                 {shortLabel} {targetValue !== null ? formatValue(targetValue, fmt) : '—'}{gap !== null && gap > 0 ? ` · ${formatAbsDiff(gap, fmt)} gap` : ''}
               </span>
             </span>
@@ -184,7 +184,7 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
       >
         <Select value={target} onValueChange={(value) => onTargetChange(value as OpportunityTarget)}>
           <SelectTrigger className="h-9 w-full min-w-0 gap-2 bg-white text-xs sm:h-8 sm:w-auto sm:min-w-48" aria-label="Compare with">
-            <span className="text-gray-400">Compare with</span>
+            <span className="text-gray-600">Compare with</span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -201,11 +201,11 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
           </SelectContent>
         </Select>
         {isLoadingAncestors && (
-          <span className="text-[11px] text-gray-400">Loading parent areas…</span>
+          <span className="text-[11px] text-gray-600">Loading parent areas…</span>
         )}
         <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
           <SelectTrigger className="h-9 w-full min-w-0 gap-2 bg-white text-xs sm:h-8 sm:w-auto sm:min-w-36" aria-label="Sort">
-            <span className="text-gray-400">Sort</span>
+            <span className="text-gray-600">Sort</span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -225,7 +225,7 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
         <ul className="divide-y divide-gray-100">{active.map(renderRow)}</ul>
       )}
       {unscoredCount > 0 && active.length > 0 && (
-        <p className="border-t border-gray-100 px-4 py-2 text-[11px] text-gray-400 sm:px-5">
+        <p className="border-t border-gray-100 px-4 py-2 text-[11px] text-gray-600 sm:px-5">
           {unscoredCount} indicator{unscoredCount === 1 ? '' : 's'} {unscoredCount === 1 ? 'has' : 'have'} no published rate for {label}, so {unscoredCount === 1 ? 'it is' : 'they are'} left out of this list.
         </p>
       )}
@@ -246,7 +246,7 @@ export function OpportunityLens({ rows, areaName, systemLevelName, target, onTar
       )}
 
       {rates.length > 0 && (
-        <p className="border-t border-gray-100 px-4 py-2 text-[11px] text-gray-400 sm:px-5">
+        <p className="border-t border-gray-100 px-4 py-2 text-[11px] text-gray-600 sm:px-5">
           {rates.length} mortality and admission rate{rates.length === 1 ? '' : 's'} cannot be turned into patient counts. Use Position &amp; direction for those.
         </p>
       )}

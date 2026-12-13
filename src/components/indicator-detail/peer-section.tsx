@@ -210,11 +210,8 @@ export function PeerSection({
   const isLoading = activeViewMode === 'peers' ? isLoadingPeers : activeViewMode === 'children' ? isLoadingChildren : isLoadingNational;
 
   // Rank for the selected view
-  const selectedRank = activeViewMode === 'peers'
-    ? peerChartData.findIndex((d) => d.isHighlighted) + 1
-    : activeViewMode === 'national'
-      ? nationalChartData.findIndex((d) => d.isHighlighted) + 1
-      : 0;
+  const selected = chartData.find(d => d.isHighlighted);
+  const selectedRank = selected ? chartData.findIndex(d => d.value === selected.value) + 1 : 0;
   const totalInView = activeViewMode === 'peers' ? peerChartData.length : activeViewMode === 'national' ? nationalChartData.length : 0;
 
   // Description
@@ -259,9 +256,9 @@ export function PeerSection({
       ...(timePeriod ? [['Period', timePeriod] as [string, string]] : []),
     ],
     fullscreen: {
-      title: activeViewMode === 'peers' ? 'Comparison with Peers'
+      title: activeViewMode === 'peers' ? 'Comparison with peers'
         : activeViewMode === 'national' ? `All ${levelName}s`
-          : `${childLevelName} Breakdown`,
+          : `${childLevelName} breakdown`,
       description,
       chart: (
         <BarChart
@@ -283,9 +280,9 @@ export function PeerSection({
       <CardHeader className="gap-1">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <CardTitle className="text-lg">
-            {activeViewMode === 'peers' ? 'Comparison with Peers'
+            {activeViewMode === 'peers' ? 'Comparison with peers'
               : activeViewMode === 'national' ? `All ${levelName}s`
-                : `${childLevelName} Breakdown`}
+                : `${childLevelName} breakdown`}
           </CardTitle>
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {chartData.length > 0 && chartActions}
@@ -294,6 +291,7 @@ export function PeerSection({
                 {availableViews.map((v) => (
                   <button
                     key={v.key}
+                    aria-pressed={activeViewMode === v.key}
                     onClick={() => setManualViewMode(v.key)}
                     className={cn(
                       'min-h-8 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
@@ -313,7 +311,7 @@ export function PeerSection({
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="flex h-[300px] items-center justify-center text-gray-400">
+          <div className="flex h-[300px] items-center justify-center text-gray-600">
             Loading...
           </div>
         ) : chartData.length === 0 ? (

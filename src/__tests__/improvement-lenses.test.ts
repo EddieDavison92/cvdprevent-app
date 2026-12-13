@@ -162,7 +162,7 @@ describe('improvement lenses', () => {
     expect(row.movement).toBeCloseTo(2 / 22);
   });
 
-  it('builds group cells with a favourable-signed difference and gradient', () => {
+  it('keeps differences but omits the gradient if an endpoint is suppressed', () => {
     const rows = buildLensRows([
       indicator('CVDP002AF', 'AF: Treated', [
         category(),
@@ -177,7 +177,18 @@ describe('improvement lenses', () => {
     expect(group.cells.map((cell) => cell.diff)).toEqual([-5, -2, 0, 3, null]);
     expect(group.cells[4].suppressed).toBe(true);
     expect(group.worstDiff).toBe(-5);
-    expect(group.gradient).toBe(8);
+    expect(group.gradient).toBeNull();
+  });
+
+  it('requires both deprivation extremes and accounts for lower-is-better indicators', () => {
+    const group = (order: number, Value: number) => category({ Value }, {
+      MetricCategoryTypeName: 'Deprivation quintile', MetricCategoryName: String(order), MetricCategoryOrder: order,
+    });
+    const rows = buildLensRows([
+      indicator('CVDP005HYP', 'Hypertension: High risk', [category(), group(1, 4), group(5, 1)], 30),
+      indicator('CVDP005HYP', 'Hypertension: High risk', [category(), group(2, 2), group(5, 1)], 31),
+    ]);
+    expect(buildGroupRows(rows, 'Deprivation quintile').map(row => row.gradient)).toEqual([3, null]);
   });
 
   it('flips the sign of group differences when lower is better', () => {

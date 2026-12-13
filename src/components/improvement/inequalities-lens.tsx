@@ -32,7 +32,16 @@ function ramp(stops: number[][], t: number) {
   if (!from || !to) return undefined;
   const fraction = position - index;
   const mix = (channel: number) => Math.round(from[channel] + (to[channel] - from[channel]) * fraction);
-  return `rgb(${mix(0)},${mix(1)},${mix(2)})`;
+  const rgb = [mix(0), mix(1), mix(2)];
+  const [r, g, b] = rgb.map(value => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return {
+    backgroundColor: `rgb(${rgb.join(',')})`,
+    color: luminance > 0.179 ? '#000' : '#fff',
+  };
 }
 
 /** Colours how far a group is behind; ahead cells stay plain. Descriptive rows colour difference either way in grey. */
@@ -41,16 +50,14 @@ function cellStyle(diff: number | null, scale: number, descriptive: boolean) {
   const magnitude = descriptive ? Math.abs(diff) : Math.max(0, -diff);
   if (magnitude < 0.05) return {};
   const t = Math.min(1, magnitude / scale);
-  return {
-    backgroundColor: ramp(descriptive ? GREYS : YLGNBU, t),
-    color: t > 0.55 ? '#fff' : '#1f2937',
-  };
+  return ramp(descriptive ? GREYS : YLGNBU, t);
 }
 
 function describe(cell: GroupCell, overallValue: number, fmt: string, descriptive: boolean, lowerIsBetter: boolean) {
   if (cell.suppressed) return `${cell.label}: suppressed (small numbers)`;
   if (cell.value === null || cell.diff === null) return cell.label;
   const raw = cell.value - overallValue;
+  if (raw === 0) return `${cell.label}: ${formatValue(cell.value, fmt)} · same as all patients`;
   const word = descriptive ? (raw > 0 ? 'higher' : 'lower') : cell.diff < 0 ? 'behind' : 'ahead';
   return `${cell.label}: ${formatValue(cell.value, fmt)} · ${formatAbsDiff(raw, fmt)} ${word} the all-patient result${lowerIsBetter && !descriptive ? ' (lower is better)' : ''}`;
 }
@@ -70,7 +77,7 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
   const ordered = ORDERED_DIMENSIONS.has(effectiveDimension);
   const effectiveSort = sortBy === 'gradient' && !ordered ? 'gap' : sortBy;
 
-  const { care, prevalence, columns, scale, gradientCount } = useMemo(() => {
+  const { care, prevalence, columns, scale, gradientCount, comparableCount } = useMemo(() => {
     const groupRows = buildGroupRows(rows, effectiveDimension);
     const sorter = (a: GroupRow, b: GroupRow) => {
       if (effectiveSort === 'name') return a.row.indicator.IndicatorShortName.localeCompare(b.row.indicator.IndicatorShortName);
@@ -92,8 +99,9 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
       .filter((value) => Number.isFinite(value))
       .sort((a, b) => a - b);
     const scale = Math.max(4, magnitudes[Math.floor(magnitudes.length * 0.9)] ?? 6);
-    const gradientCount = care.filter((group) => group.gradient !== null && group.gradient >= 2).length;
-    return { care, prevalence, columns, scale, gradientCount };
+    const comparable = care.filter(group => group.row.isPercentage && group.gradient !== null);
+    const gradientCount = comparable.filter(group => group.gradient! >= 2).length;
+    return { care, prevalence, columns, scale, gradientCount, comparableCount: comparable.length };
   }, [rows, effectiveDimension, effectiveSort]);
 
   const dimensionLabel = getMarkerGroupLabel(effectiveDimension);
@@ -103,23 +111,24 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
     const { row } = group;
     const fmt = row.indicator.FormatDisplayName;
     const rowScale = row.isPercentage ? scale : Math.max(Math.abs(group.overallValue) * 0.1, Number.EPSILON);
+    const summary = ordered ? group.gradient : descriptive ? group.range : group.worstDiff;
     const byLabel = new Map(group.cells.map((cell) => [cell.label, cell]));
     return (
       <tr key={row.indicator.IndicatorID} className="group border-t border-gray-100 hover:bg-nhs-pale-grey/30">
-        <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-2 text-left font-normal group-hover:bg-nhs-pale-grey/30 sm:px-5">
+        <th scope="row" className="sticky left-0 z-10 w-36 min-w-36 max-w-36 bg-white px-2 py-2 text-left font-normal group-hover:bg-slate-50 sm:w-64 sm:max-w-64 sm:px-5 lg:w-80 lg:max-w-80">
           <Link href={buildUrl(`/dashboard/${row.indicator.IndicatorID}`, searchParams)} className="block min-w-0 hover:text-nhs-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nhs-blue">
-            <span className="block truncate text-sm text-gray-800" title={cleanIndicatorName(row.indicator.IndicatorShortName)}>{cleanIndicatorName(row.indicator.IndicatorShortName)}</span>
-            <span className="block text-[11px] text-gray-400"><span className="font-mono">{row.indicator.IndicatorCode}</span> · all patients {formatValue(group.overallValue, fmt)}</span>
+            <span className="block text-xs text-gray-800 sm:text-sm" title={cleanIndicatorName(row.indicator.IndicatorShortName)}>{cleanIndicatorName(row.indicator.IndicatorShortName)}</span>
+            <span className="block text-[11px] text-gray-600"><span className="font-mono">{row.indicator.IndicatorCode}</span> · all patients {formatValue(group.overallValue, fmt)}{row.lowerIsBetter && ' · lower is better'}</span>
           </Link>
         </th>
         {columns.map((label) => {
           const cell = byLabel.get(label);
-          if (!cell) return <td key={label} className="px-2 py-2 text-center text-xs text-gray-300" title={`${label}: not published`}>–</td>;
+          if (!cell) return <td key={label} className="px-2 py-2 text-center text-xs text-gray-600" title={`${label}: not published`}>–</td>;
           const isUnclassified = cell.isUnclassified;
           return (
             <td
               key={label}
-              className={cn('px-2 py-2 text-center text-xs tabular-nums', isUnclassified ? 'text-gray-400' : 'text-gray-500', cell.suppressed && 'text-gray-300')}
+              className="px-2 py-2 text-center text-xs tabular-nums text-gray-600"
               style={isUnclassified ? undefined : cellStyle(cell.diff, rowScale, descriptive)}
               title={describe(cell, group.overallValue, fmt, descriptive, row.lowerIsBetter)}
             >
@@ -134,9 +143,9 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
           );
         })}
         <td className="px-4 py-2 text-right text-xs font-semibold tabular-nums text-gray-800 sm:px-5">
-          {ordered && group.gradient !== null
-            ? formatDiff(group.gradient, fmt)
-            : group.worstDiff !== null ? formatDiff(group.worstDiff, fmt) : '—'}
+          {summary === null ? '–' : !ordered && descriptive
+            ? formatAbsDiff(summary, fmt)
+            : formatDiff(row.lowerIsBetter ? -summary : summary, fmt)}
         </td>
       </tr>
     );
@@ -149,14 +158,15 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
           ? 'Population groups compared with all patients'
           : `Each group compared with all patients, by ${dimensionLabel.toLowerCase()}`}
         description={<>
-          Darker means further behind the all-patient result. Plain cells are level or ahead. A dash means not published, usually because too few patients.
-          {ordered && effectiveDimension.startsWith('Deprivation') && care.length > 0 && <> The least deprived group is 2pp or more ahead on <b className="text-gray-700">{gradientCount} of {care.length}</b> indicators.</>}
+          Each cell shows the group result minus the all-patient result. Darker colours show less favourable results.
+          A dot means a difference below 0.05. A dash means a result is unavailable.
+          {ordered && effectiveDimension.startsWith('Deprivation') && comparableCount > 0 && <> The least deprived group is 2pp or more ahead on <b className="text-gray-700">{gradientCount} of {comparableCount}</b> percentage measures with both groups reported.</>}
           {effectiveDimension.startsWith('Ethnicity') && <> Missing and not-stated ethnicity are shown but not ranked.</>}
         </>}
       >
         <Select value={effectiveSort} onValueChange={(value) => setSortBy(value as SortOption)}>
           <SelectTrigger className="h-9 w-full min-w-0 gap-2 bg-white text-xs sm:h-8 sm:w-auto sm:min-w-40" aria-label="Sort">
-            <span className="text-gray-400">Sort</span>
+            <span className="text-gray-600">Sort</span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -167,13 +177,12 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
         </Select>
       </LensHeader>
 
-      <div className="flex flex-wrap gap-1.5 px-4 py-3 sm:px-5" role="tablist" aria-label="Population breakdown">
+      <div className="flex flex-wrap gap-1.5 px-4 py-3 sm:px-5" role="group" aria-label="Population breakdown">
         {availableDimensions.map((candidate) => (
           <button
             key={candidate}
             type="button"
-            role="tab"
-            aria-selected={candidate === effectiveDimension}
+            aria-pressed={candidate === effectiveDimension}
             onClick={() => onDimensionChange(candidate)}
             className={cn(
               'rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nhs-blue',
@@ -195,21 +204,21 @@ export function InequalitiesLens({ rows, dimension, onDimensionChange }: Inequal
         </EmptyLens>
       ) : (
         <>
-        <p className="px-4 pb-2 text-[11px] text-gray-400 sm:hidden">Swipe sideways to compare every group.</p>
-        <div className="overflow-x-auto">
+        <p className="px-4 pb-2 text-[11px] text-gray-600 sm:hidden">Swipe sideways to compare every group.</p>
+        <div className="max-h-[70dvh] overflow-auto" role="region" aria-label="Results by population group" tabIndex={0}>
           <table className="w-full min-w-[40rem] border-collapse text-sm">
-            <thead>
+            <thead className="sticky top-0 z-20 bg-gray-50">
               <tr className="bg-gray-50/60 text-[11px] font-medium uppercase tracking-wide text-gray-500">
-                <th scope="col" className="sticky left-0 z-10 bg-gray-50 px-4 py-2 text-left sm:px-5">Indicator</th>
-                {columns.map((label) => <th key={label} scope="col" className={cn('px-2 py-2 text-center font-medium normal-case tracking-normal', /^(missing|not stated|unknown|not known|not recorded)$/i.test(label) && 'text-gray-400')}>{label}</th>)}
-                <th scope="col" className="px-4 py-2 text-right sm:px-5">{ordered ? (effectiveDimension.startsWith('Age') ? 'Oldest minus youngest' : 'Least minus most deprived') : 'Largest group behind'}</th>
+                <th scope="col" className="sticky left-0 z-10 bg-gray-50 px-2 py-2 text-left sm:px-5">Indicator</th>
+                {columns.map((label) => <th key={label} scope="col" className={cn('px-2 py-2 text-center font-medium normal-case tracking-normal', /^(missing|not stated|unknown|not known|not recorded)$/i.test(label) && 'text-gray-600')}>{label}</th>)}
+                <th scope="col" className="px-4 py-2 text-right sm:px-5">{ordered ? (effectiveDimension.startsWith('Age') ? 'Oldest minus youngest' : 'Least minus most deprived') : 'Largest gap'}</th>
               </tr>
             </thead>
             <tbody>
               {care.map((group) => renderRow(group, false))}
               {prevalence.length > 0 && (
                 <>
-                  <tr><td colSpan={columns.length + 2} className="border-t border-gray-100 bg-slate-50 px-4 py-2 text-xs text-gray-600 sm:px-5"><b className="font-semibold text-gray-800">Recorded prevalence</b> · grey shows difference either way, because recording is not better or worse.</td></tr>
+                  <tr><td colSpan={columns.length + 2} className="border-t border-gray-100 bg-slate-50 px-4 py-2 text-xs text-gray-600 sm:px-5"><b className="font-semibold text-gray-800">Recorded prevalence</b> · grey shows differences in either direction.{!ordered && ' The last column shows the range across groups.'}</td></tr>
                   {prevalence.map((group) => renderRow(group, true))}
                 </>
               )}

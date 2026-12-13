@@ -67,7 +67,12 @@ export function BaselineSelector() {
   useEffect(() => {
     // size check: with a level list missing the hierarchy walk stops early
     // and would wrongly reset a valid higher-level baseline
-    if (isBaselineEngland || isLoadingAreas || !organisation || areasByLevel.size < 4) return;
+    if (isBaselineEngland || !organisation) return;
+    if (baseline.AreaID === organisation.AreaID) {
+      resetBaseline();
+      return;
+    }
+    if (isLoadingAreas || areasByLevel.size < 4) return;
     const ancestors = buildAreaHierarchy(organisation.AreaCode, areasByLevel);
     if (!ancestors.some((a) => a.AreaID === baseline.AreaID)) {
       resetBaseline();

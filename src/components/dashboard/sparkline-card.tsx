@@ -69,8 +69,8 @@ export function SparklineCard({ indicator, sectionColor, lowerIsBetter, recorded
               : recordedPrevalence
                 ? 'text-nhs-blue'
                 : trendGood
-                  ? 'text-nhs-green'
-                  : 'text-nhs-red'
+                  ? 'text-emerald-800'
+                  : 'text-red-700'
           )}>
             {trendDirection === null
               ? value == null && chartData.some((v) => v != null) ? 'No current value' : 'Not enough history'

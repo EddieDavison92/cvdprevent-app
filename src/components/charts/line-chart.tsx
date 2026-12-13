@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import ReactECharts from 'echarts-for-react';
 import { nhsEChartsTheme, defaultChartOptions, chartGrid, AXIS_NAME_GAP } from './chart-theme';
 import { NHS_COLORS, CHART_COLORS } from '@/lib/constants/colors';
 import { parsePeriodDate, stripTrailingZeros } from '@/lib/utils/format';
+import { format } from 'echarts';
 
 interface LineChartDataPoint {
   x: string;
@@ -44,18 +45,12 @@ export function LineChart({
   height = 350,
   diffSuffix = '',
 }: LineChartProps) {
+  const chart = useRef<ReactECharts>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
   const option = useMemo(() => {
     // Get all unique x values and sort chronologically
-    const allXValues = [...new Set(series.flatMap((s) => s.data.map((d) => d.x)))]
+    const xValues = [...new Set(series.flatMap((s) => s.data.map((d) => d.x)))]
       .sort((a, b) => parsePeriodDate(a).getTime() - parsePeriodDate(b).getTime());
-
-    // Filter to only x values where at least one series has data
-    const xValues = allXValues.filter((x) =>
-      series.some((s) => {
-        const point = s.data.find((d) => d.x === x);
-        return point?.y !== null && point?.y !== undefined;
-      })
-    );
 
     // Calculate min/max for Y-axis scaling with padding
     const allValues = series.flatMap((s) => s.data.map((d) => d.y)).filter((v): v is number => v !== null);
@@ -64,9 +59,9 @@ export function LineChart({
     const range = maxValue - minValue;
     const padding = range * 0.15 || 0.1;
 
-    const mag = Math.pow(10, Math.floor(Math.log10(maxValue || 1)));
-    const res = maxValue / mag;
-    const roundTo = (res <= 2 ? 0.2 : res <= 5 ? 0.5 : 1) * mag;
+    const step = (range + 2 * padding) / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(step)));
+    const roundTo = (step / mag <= 2 ? 2 : step / mag <= 5 ? 5 : 10) * mag;
     const yMin = Math.max(0, Math.floor((minValue - padding) / roundTo) * roundTo);
     const yMax = Math.ceil((maxValue + padding) / roundTo) * roundTo;
 
@@ -81,18 +76,20 @@ export function LineChart({
         : undefined,
       tooltip: {
         trigger: 'axis',
+        confine: true,
+        extraCssText: 'max-width: min(280px, 68vw); white-space: normal; overflow-wrap: anywhere;',
         formatter: (params: unknown) => {
           const items = params as { seriesName: string; value: number; axisValue: string; color: string; seriesIndex: number }[];
           if (!items.length) return '';
           const xValue = items[0].axisValue;
           const xIdx = xValues.indexOf(xValue);
-          let html = `<strong>${xValue}</strong><br/>`;
+          let html = `<strong>${format.encodeHTML(xValue)}</strong><br/>`;
 
           const values: number[] = [];
           for (const item of items) {
             if (item.value !== null && item.value !== undefined) {
               values.push(item.value);
-              html += `<span style="color:${item.color}">●</span> ${item.seriesName}: ${formatValue(item.value)}`;
+              html += `<span style="color:${item.color}">●</span> ${format.encodeHTML(item.seriesName)}: ${formatValue(item.value)}`;
 
               if (xIdx > 0) {
                 const prevX = xValues[xIdx - 1];
@@ -100,7 +97,7 @@ export function LineChart({
                 const prevPoint = seriesData?.data.find((d) => d.x === prevX);
                 if (prevPoint?.y != null) {
                   const change = item.value - prevPoint.y;
-                  html += ` <span style="color:${change > 0 ? NHS_COLORS.green : change < 0 ? NHS_COLORS.red : NHS_COLORS.midGrey}">(${formatDifference(change, diffSuffix)})</span>`;
+                  html += ` <span style="color:${NHS_COLORS.darkGrey}">(${formatDifference(change, diffSuffix)})</span>`;
                 }
               }
               html += '<br/>';
@@ -148,7 +145,7 @@ export function LineChart({
         nameGap: AXIS_NAME_GAP,
         nameMoveOverlap: true,
         min: yMin,
-        max: yMax,
+        max: diffSuffix === 'pp' && maxValue <= 100 ? Math.min(100, yMax) : yMax,
         axisLine: nhsEChartsTheme.yAxis.axisLine,
         axisTick: nhsEChartsTheme.yAxis.axisTick,
         splitLine: nhsEChartsTheme.yAxis.splitLine,
@@ -164,7 +161,7 @@ export function LineChart({
           const point = s.data.find((d) => d.x === x);
           return point?.y ?? null;
         }),
-        smooth: true,
+        smooth: false,
         symbol: 'circle',
         symbolSize: 6,
         lineStyle: {
@@ -174,17 +171,49 @@ export function LineChart({
         itemStyle: {
           color: s.color || CHART_COLORS[i % CHART_COLORS.length],
         },
-        connectNulls: true,
+        connectNulls: false,
       })),
     };
   }, [series, title, xAxisLabel, yAxisLabel, formatValue, diffSuffix]);
 
+  const labels = option.xAxis.data;
+  const last = Math.max(0, labels.length - 1);
+  const current = Math.min(cursor ?? last, last);
+  const inspect = (index: number | null) => {
+    setCursor(index);
+    chart.current?.getEchartsInstance().dispatchAction(index === null
+      ? { type: 'hideTip' }
+      : { type: 'showTip', seriesIndex: 0, dataIndex: index });
+  };
+
   return (
-    <ReactECharts
-      option={option}
-      notMerge
-      style={{ height, width: '100%' }}
-      opts={{ renderer: 'svg' }}
-    />
+    <div className="h-full focus-visible:outline-nhs-blue" tabIndex={0} role="slider"
+      aria-label="Inspect reporting period" aria-valuemin={0} aria-valuemax={Math.max(0, last)}
+      aria-valuenow={current}
+      aria-valuetext={[labels[current], ...option.series.map(s => {
+        const value = s.data[current];
+        return `${s.name} ${value == null ? 'unavailable' : formatValue(value)}`;
+      })].join(', ')}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) inspect(last); }}
+      onBlur={() => inspect(null)}
+      onKeyDown={event => {
+        const index = current;
+        const moves: Record<string, number | null> = {
+          ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1,
+          Home: 0, End: last, Escape: null,
+        };
+        const next = moves[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        inspect(next === null ? null : Math.min(last, Math.max(0, next)));
+      }}>
+      <ReactECharts
+        ref={chart}
+        option={option}
+        notMerge
+        style={{ height, width: '100%' }}
+        opts={{ renderer: 'svg' }}
+      />
+    </div>
   );
 }

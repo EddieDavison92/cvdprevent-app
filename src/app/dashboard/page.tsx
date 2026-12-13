@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useCallback, useState } from 'react';
+import { useMemo, useCallback, useState } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { Header } from '@/components/layout/header';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/components/dashboard';
 import { OverviewSkeleton, TrendsSkeleton, PathwaysSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { Footer } from '@/components/layout/footer';
+import { PeriodReview } from '@/components/dashboard/period-review';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { PathwayOverview } from '@/components/pathways';
@@ -58,7 +59,10 @@ export default function DashboardPage() {
 
   // Tab state from URL
   const defaultTab = isEngland ? 'trends' : 'overview';
-  const currentTab = searchParams.get('tab') || defaultTab;
+  const requestedTab = searchParams.get('tab');
+  const currentTab = requestedTab === 'trends' || requestedTab === 'indicators'
+    || (!isEngland && (requestedTab === 'overview' || requestedTab === 'pathways'))
+    ? requestedTab : defaultTab;
   const setCurrentTab = useCallback((tab: string) => {
     const params = new URLSearchParams(searchParams.toString());
     const defTab = isEngland ? 'trends' : 'overview';
@@ -97,13 +101,6 @@ export default function DashboardPage() {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }, [router, pathname, searchParams]);
 
-  // Redirect to onboarding if no organisation
-  useEffect(() => {
-    if (!isLoadingOrg && !organisation) {
-      router.push('/');
-    }
-  }, [isLoadingOrg, organisation, router]);
-
   // Get latest time periods for both standard and outcome indicators
   const { data: latestStandardPeriod, isError: isPeriodError } = useLatestTimePeriod('standard');
   const { data: latestOutcomePeriod } = useLatestTimePeriod('outcome');
@@ -132,11 +129,11 @@ export default function DashboardPage() {
 
   // Fetch baseline data for comparison (if not viewing same org as baseline)
   const shouldFetchBaseline = !isEngland && organisation?.AreaID !== baseline.AreaID;
-  const { data: baselineStandardIndicators, isLoading: isLoadingBaselineStd } = useAreaIndicators(
+  const { data: baselineStandardIndicators, isLoading: isLoadingBaselineStd, isError: isBaselineStdError } = useAreaIndicators(
     latestStandardPeriod?.TimePeriodID,
     shouldFetchBaseline ? baseline.AreaID : undefined
   );
-  const { data: baselineOutcomeIndicators, isLoading: isLoadingBaselineOut } = useAreaIndicators(
+  const { data: baselineOutcomeIndicators, isLoading: isLoadingBaselineOut, isError: isBaselineOutError } = useAreaIndicators(
     latestOutcomePeriod?.TimePeriodID,
     shouldFetchBaseline ? baseline.AreaID : undefined
   );
@@ -278,11 +275,6 @@ export default function DashboardPage() {
     return areaIndicators.filter((indicator) => visibleIds.has(indicator.IndicatorID));
   }, [areaIndicators, filteredIndicators]);
 
-  // Don't render if redirecting
-  if (!organisation && !isLoadingOrg) {
-    return null;
-  }
-
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
@@ -316,16 +308,27 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {isDataError && <ApiUnavailable />}
+          {(isDataError || isBaselineStdError || isBaselineOutError) && <ApiUnavailable />}
 
           {/* Tabbed Interface */}
           <Tabs value={currentTab} onValueChange={setCurrentTab}>
-            <TabsList variant="line" className="h-auto min-h-9 w-full justify-start overflow-x-auto border-b border-gray-200">
+            <TabsList variant="line" className="h-auto min-h-9 w-full justify-start overflow-x-auto border-b border-gray-200 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs">
               {!isEngland && <TabsTrigger value="overview" className="flex-none px-3">Overview</TabsTrigger>}
               <TabsTrigger value="trends" className="flex-none px-3">Trends</TabsTrigger>
               {!isEngland && <TabsTrigger value="pathways" className="flex-none px-3">Pathways</TabsTrigger>}
               <TabsTrigger value="indicators" className="flex-none px-3">{isEngland ? 'Indicators' : 'Improvement'}</TabsTrigger>
             </TabsList>
+
+            {currentTab === defaultTab && organisation && latestStandardPeriod && standardIndicators &&
+              (isEngland || baselineStandardIndicators) && (
+              <PeriodReview
+                key={`${organisation.AreaID}-${baseline.AreaID}`}
+                area={organisation}
+                indicators={standardIndicators}
+                period={latestStandardPeriod}
+                comparison={isEngland ? undefined : { name: baselineName, indicators: baselineStandardIndicators ?? [] }}
+              />
+            )}
 
             {/* Overview Tab - Sections (non-England only) */}
             {!isEngland && (
@@ -358,6 +361,11 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
+                    {showBelowOnly && !isLoadingBaseline && quickStats.unfavourable === 0 && (
+                      <p role="status" className="rounded-lg border bg-white p-4 text-sm text-gray-600">
+                        No unfavourable results to show. Turn off the filter to see all measures.
+                      </p>
+                    )}
                     <div className="grid items-stretch gap-4 lg:grid-cols-2">
                       {dashboardSections.map(section => (
                         <SectionView

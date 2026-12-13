@@ -14,38 +14,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { Badge } from '@/components/ui/badge';
+import { benchmarkDirection, benchmarkScores, formatGap, selectedCodes, type ResultMatrix } from '@/lib/utils/benchmarks';
+import { cleanIndicatorTitle } from '@/lib/seo';
 import { useLatestTimePeriod } from '@/lib/hooks/use-time-periods';
 import { useAreas } from '@/lib/hooks/use-areas';
 import { useIndicators } from '@/lib/hooks/use-indicator-data';
 import { getIndicatorData, getPersonsData } from '@/lib/api';
-import { SYSTEM_LEVELS, type Indicator } from '@/lib/api/types';
-import { findSectionForIndicator, getDashboardSections, isLowerBetterIndicator, type DashboardSection } from '@/lib/constants/indicator-sections';
+import { SYSTEM_LEVELS } from '@/lib/api/types';
+import { getDashboardSections } from '@/lib/constants/indicator-sections';
 import { COMPARISON_TOLERANCE } from '@/lib/constants/comparison';
 import { SYSTEM_LEVEL_NAMES } from '@/lib/constants/geography';
-import { formatValue, formatTimePeriod } from '@/lib/utils/format';
+import { formatValue } from '@/lib/utils/format';
 import { ApiUnavailable } from '@/components/api-status-banner';
 import { cn } from '@/lib/utils';
 import { downloadCSV } from '@/lib/utils/csv';
-import {
-  ArrowUpDown, ArrowUp, ArrowDown, BarChart3, Info, Download, Calendar,
-  Activity, SearchX, Pill, Target, ClipboardCheck, HeartPulse, CircleHelp,
-} from 'lucide-react';
-import type { SectionType } from '@/lib/constants/indicator-sections';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink, Pin, Search } from 'lucide-react';
 
 // Key indicators — one per section for the default view
 const DEFAULT_INDICATOR_CODES = [
@@ -56,17 +39,6 @@ const DEFAULT_INDICATOR_CODES = [
   'CVDP011CHOL', // CVD cholesterol monitoring
   'CVDP002MORT', // CVD mortality
 ];
-
-// Icons for each section (used in column key and filter pills)
-const SECTION_ICONS: Record<SectionType, React.ComponentType<{ className?: string }>> = {
-  prevalence: Activity,
-  detection: SearchX,
-  treatment: Pill,
-  control: Target,
-  monitoring: ClipboardCheck,
-  outcomes: HeartPulse,
-  other: CircleHelp,
-};
 
 const LEVEL_OPTIONS = [
   { id: SYSTEM_LEVELS.REGION, label: 'Regions' },
@@ -85,36 +57,18 @@ function cleanAreaName(name: string) {
     .replace(/ - [A-Z0-9]+$/, '');
 }
 
-function cleanIndicatorName(name: string) {
-  return name.replace(/\s*\(CVDP\d+[A-Z]+\)/, '').trim();
-}
-
-// Cell colour based on comparison to England, accounting for polarity
-function getCellStyle(value: number | null, englandValue: number | null, lowerIsBetter: boolean) {
-  if (value === null || englandValue === null || englandValue === 0) {
-    return { bg: '', text: 'text-gray-400' };
-  }
-  const diff = value - englandValue;
-  if (Math.abs(diff) <= COMPARISON_TOLERANCE) {
-    return { bg: 'bg-amber-50', text: 'text-gray-900' };
-  }
-
-  const isBetter = lowerIsBetter ? diff < 0 : diff > 0;
-  if (isBetter) {
-    return { bg: 'bg-green-50', text: 'text-green-800' };
-  }
-  return { bg: 'bg-red-50', text: 'text-red-800' };
-}
-
 export default function BenchmarksPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const isInitialMount = useRef(true);
 
-  // Initialize state from URL params
+  const [custom, setCustom] = useState(() => selectedCodes(searchParams.get('codes')));
+  const [showGaps, setShowGaps] = useState(searchParams.get('view') === 'gaps');
+  const [query, setQuery] = useState('');
+
   const [levelId, setLevelId] = useState<number>(() => {
     const v = searchParams.get('level');
-    return v ? parseInt(v, 10) : SYSTEM_LEVELS.ICB;
+    return LEVEL_OPTIONS.find(l => l.id === Number(v))?.id ?? SYSTEM_LEVELS.ICB;
   });
   const [parentAreaId, setParentAreaId] = useState<number | undefined>(() => {
     const v = searchParams.get('parent');
@@ -143,14 +97,16 @@ export default function BenchmarksPage() {
     const params = new URLSearchParams();
     if (levelId !== SYSTEM_LEVELS.ICB) params.set('level', levelId.toString());
     if (parentAreaId) params.set('parent', parentAreaId.toString());
-    if (sectionFilter) params.set('section', sectionFilter);
+    if (custom.length) params.set('codes', custom.join(','));
+    else if (sectionFilter) params.set('section', sectionFilter);
+    if (showGaps) params.set('view', 'gaps');
     if (!compareToParent && parentAreaId) params.set('compare', 'england');
     if (sort.column !== 'score') params.set('sort', sort.column);
     if (sort.direction !== 'desc') params.set('dir', sort.direction);
     if (selectedAreaCode) params.set('area', selectedAreaCode);
     const qs = params.toString();
     router.replace(qs ? `/benchmarks?${qs}` : '/benchmarks', { scroll: false });
-  }, [levelId, parentAreaId, sectionFilter, compareToParent, sort, selectedAreaCode, router]);
+  }, [levelId, parentAreaId, sectionFilter, compareToParent, sort, selectedAreaCode, router, custom, showGaps]);
 
   useEffect(() => {
     if (isInitialMount.current) {
@@ -161,20 +117,20 @@ export default function BenchmarksPage() {
   }, [updateUrl]);
 
   // Determine time period (standard for most, outcome for mortality)
-  const { data: standardPeriod, isError: isPeriodError } = useLatestTimePeriod('standard');
+  const { data: standardPeriod, isError: isPeriodError, isLoading: loadingPeriods } = useLatestTimePeriod('standard');
   const { data: outcomePeriod } = useLatestTimePeriod('outcome');
 
   // Fetch indicator list to resolve codes → IDs
-  const { data: indicatorList, isError: isIndError } = useIndicators(
+  const { data: indicatorList, isError: isIndError, isLoading: loadingList } = useIndicators(
     standardPeriod?.TimePeriodID,
     SYSTEM_LEVELS.ENGLAND
   );
-  const { data: outcomeIndicatorList } = useIndicators(
+  const { data: outcomeIndicatorList, isLoading: loadingOutcomes, isError: outcomeError } = useIndicators(
     outcomePeriod?.TimePeriodID,
     SYSTEM_LEVELS.ENGLAND
   );
 
-  const isDataError = isPeriodError || isIndError;
+
   const allIndicators = useMemo(
     () => [...(indicatorList ?? []), ...(outcomeIndicatorList ?? [])],
     [indicatorList, outcomeIndicatorList],
@@ -182,9 +138,9 @@ export default function BenchmarksPage() {
   const dashboardSections = useMemo(() => getDashboardSections(allIndicators), [allIndicators]);
 
   // Fetch parent-level areas for scoping
-  const { data: regions } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.REGION);
-  const { data: icbs } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.ICB);
-  const { data: subIcbs } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.SUB_ICB);
+  const { data: regions, isLoading: loadingRegions, isError: regionsError } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.REGION);
+  const { data: icbs, isLoading: loadingIcbs, isError: icbsError } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.ICB);
+  const { data: subIcbs, isLoading: loadingSubs, isError: subsError } = useAreas(standardPeriod?.TimePeriodID, SYSTEM_LEVELS.SUB_ICB);
 
   // Determine which parent areas to show in the scope dropdown
   const parentOptions = useMemo(() => {
@@ -203,13 +159,13 @@ export default function BenchmarksPage() {
     : undefined;
 
   const selectedParent = parentOptions.find(a => a.AreaID === parentAreaId);
-  const useParentBaseline = !!parentAreaId && compareToParent;
+  const useParentBaseline = !!selectedParent && compareToParent;
   const baselineName = useParentBaseline && selectedParent
     ? cleanAreaName(selectedParent.AreaName)
     : 'England';
 
   // Fetch areas at selected level
-  const { data: areas } = useAreas(standardPeriod?.TimePeriodID, levelId);
+  const { data: areas, isLoading: loadingAreas, isError: areaError } = useAreas(standardPeriod?.TimePeriodID, levelId);
 
   // Filter areas by parent scope
   const filteredAreas = useMemo(() => {
@@ -235,569 +191,289 @@ export default function BenchmarksPage() {
   const selectedIndicators = useMemo(() => {
     if (!indicatorList) return [];
 
-    const codes = sectionFilter
+    const codes = custom.length ? custom : sectionFilter
       ? dashboardSections.find(s => s.id === sectionFilter)?.indicatorCodes ?? []
       : DEFAULT_INDICATOR_CODES;
 
-    return codes
-      .map(code => {
-        const ind = allIndicators.find(i => i.IndicatorCode === code);
-        if (!ind) return null;
-        const isOutcome = code.includes('MORT') || code.includes('ADMN');
-        const timePeriodId = isOutcome ? outcomePeriod?.TimePeriodID : standardPeriod?.TimePeriodID;
-        const section = findSectionForIndicator(code, ind);
-        return { ...ind, timePeriodId, section };
-      })
-      .filter((x): x is Indicator & { timePeriodId: number | undefined; section: DashboardSection | undefined } => x !== null && x.timePeriodId !== undefined);
-  }, [indicatorList, allIndicators, dashboardSections, standardPeriod, outcomePeriod, sectionFilter]);
-
-  // Fetch rawDataJSON for each selected indicator + England baseline
-  const dataQueries = useQueries({
-    queries: selectedIndicators.map(ind => ({
-      queryKey: ['indicatorData', ind.IndicatorID, ind.timePeriodId, levelId],
-      queryFn: () => getIndicatorData(ind.IndicatorID, ind.timePeriodId!, levelId),
-      enabled: !!ind.timePeriodId,
-      staleTime: 10 * 60 * 1000,
-    })),
-  });
-
-  const englandQueries = useQueries({
-    queries: selectedIndicators.map(ind => ({
-      queryKey: ['indicatorData', ind.IndicatorID, ind.timePeriodId, SYSTEM_LEVELS.ENGLAND],
-      queryFn: () => getIndicatorData(ind.IndicatorID, ind.timePeriodId!, SYSTEM_LEVELS.ENGLAND),
-      enabled: !!ind.timePeriodId,
-      staleTime: 10 * 60 * 1000,
-    })),
-  });
-
-  // Fetch parent-level data when scoping (e.g. Region data when viewing ICBs in London)
-  const parentLevelQueries = useQueries({
-    queries: selectedIndicators.map(ind => ({
-      queryKey: ['indicatorData', ind.IndicatorID, ind.timePeriodId, parentSystemLevel],
-      queryFn: () => getIndicatorData(ind.IndicatorID, ind.timePeriodId!, parentSystemLevel!),
-      enabled: !!ind.timePeriodId && !!parentSystemLevel && !!parentAreaId,
-      staleTime: 10 * 60 * 1000,
-    })),
-  });
-
-  // Build the data matrix and baseline values
-  const { matrix, englandValues, parentValues } = useMemo(() => {
-    const englandValues = new Map<number, number | null>();
-    const parentValues = new Map<number, number | null>();
-
-    // Get England values
-    englandQueries.forEach((q, i) => {
-      if (!q.data) return;
-      const persons = getPersonsData(q.data);
-      const value = persons[0]?.Value ?? null;
-      englandValues.set(selectedIndicators[i].IndicatorID, value);
+    return codes.flatMap(code => {
+      const ind = allIndicators.find(i => i.IndicatorCode === code);
+      const period = outcomeIndicatorList?.some(i => i.IndicatorCode === code) ? outcomePeriod : standardPeriod;
+      if (!ind || !period) return [];
+      return [{ ...ind, period, direction: benchmarkDirection(ind) }];
     });
+  }, [indicatorList, allIndicators, dashboardSections, standardPeriod, outcomePeriod, outcomeIndicatorList, sectionFilter, custom]);
 
-    // Get parent area values
-    if (selectedParent) {
-      parentLevelQueries.forEach((q, i) => {
-        if (!q.data) return;
-        const persons = getPersonsData(q.data);
-        const parentRow = persons.find(r => r.AreaCode === selectedParent.AreaCode);
-        parentValues.set(selectedIndicators[i].IndicatorID, parentRow?.Value ?? null);
-      });
-    }
 
-    // Build area → indicator → value map
-    const areaMap = new Map<string, Map<number, number | null>>();
-
-    dataQueries.forEach((q, i) => {
-      if (!q.data) return;
-      const persons = getPersonsData(q.data);
-      const indicatorId = selectedIndicators[i].IndicatorID;
-
-      for (const row of persons) {
-        if (!areaMap.has(row.AreaCode)) {
-          areaMap.set(row.AreaCode, new Map());
-        }
-        areaMap.get(row.AreaCode)!.set(indicatorId, row.Value);
-      }
-    });
-
-    return { matrix: areaMap, englandValues, parentValues };
-  }, [dataQueries, englandQueries, parentLevelQueries, selectedIndicators, selectedParent]);
-
-  // Filter out indicators that returned no area-level data (unavailable at this level)
-  // Pick baseline: parent values if scoped + toggled, otherwise England
-  const baselineValues = useParentBaseline ? parentValues : englandValues;
-
-  const { availableIndicators, unavailableCount } = useMemo(() => {
-    const available = selectedIndicators.filter((ind, i) => {
-      const q = dataQueries[i];
-      if (!q?.data) return !q?.isLoading; // keep if still loading
-      const persons = getPersonsData(q.data);
-      return persons.length > 0;
-    });
+  const needsScope = levelId === SYSTEM_LEVELS.PCN && !parentAreaId;
+  const referenceLevel = useParentBaseline && parentSystemLevel ? parentSystemLevel : SYSTEM_LEVELS.ENGLAND;
+  const queriesFor = (level: number) => selectedIndicators.map(ind => {
+    const periodId = ind.period.TimePeriodID;
+    const personsOnly = level === SYSTEM_LEVELS.PCN || level === SYSTEM_LEVELS.SUB_ICB;
     return {
-      availableIndicators: available,
-      unavailableCount: selectedIndicators.length - available.length,
+      queryKey: ['indicatorData', ind.IndicatorID, periodId, level, personsOnly],
+      queryFn: () => getIndicatorData(ind.IndicatorID, periodId, level, personsOnly),
+      enabled: !needsScope,
+      staleTime: 10 * 60 * 1000,
+      select: getPersonsData,
     };
-  }, [selectedIndicators, dataQueries]);
+  });
+  const results = useQueries({ queries: queriesFor(levelId) });
+  const references = useQueries({ queries: queriesFor(referenceLevel) });
+  const requests = [...results, ...references];
+  const loadingScope = levelId === SYSTEM_LEVELS.ICB ? loadingRegions : loadingIcbs || (levelId === SYSTEM_LEVELS.PCN && loadingSubs);
+  const scopeError = levelId === SYSTEM_LEVELS.ICB ? regionsError : icbsError || (levelId === SYSTEM_LEVELS.PCN && subsError);
+  const isLoading = loadingPeriods || loadingList || loadingOutcomes || loadingAreas || (!!parentAreaId && loadingScope) || requests.some(q => q.isLoading);
+  const error = isPeriodError || isIndError || outcomeError || areaError || (!!parentSystemLevel && scopeError) || requests.some(q => q.isError);
 
-  // Compute composite score (average percentile rank across available indicators)
-  const areaScores = useMemo(() => {
-    if (filteredAreas.length === 0 || availableIndicators.length === 0) return new Map<string, number>();
-
-    // For each indicator, rank areas by value
-    const ranks = new Map<string, number[]>();
-    for (const area of filteredAreas) {
-      ranks.set(area.AreaCode, []);
+  const matrix: ResultMatrix = new Map();
+  const indicators = selectedIndicators.flatMap((ind, index) => {
+    const rows = results[index].data;
+    if (!rows?.length) return [];
+    for (const row of rows) {
+      if (!matrix.has(row.AreaCode)) matrix.set(row.AreaCode, new Map());
+      matrix.get(row.AreaCode)!.set(ind.IndicatorID, row.Value);
     }
+    const reference = references[index].data;
+    const baseline = useParentBaseline
+      ? reference?.find(row => row.AreaCode === selectedParent?.AreaCode)
+      : reference?.[0];
+    return [{ ...ind, baseline: baseline?.Value ?? null }];
+  });
+  const unavailable = (custom.length || selectedIndicators.length) - indicators.length;
+  const scores = benchmarkScores(filteredAreas.map(a => a.AreaCode), indicators, matrix);
+  const scoreCount = indicators.filter(ind => ind.direction).length;
+  const activeColumn = indicators.some(ind => String(ind.IndicatorID) === sort.column)
+    ? sort.column : sort.column === 'name' || !scores.size ? 'name' : 'score';
+  const direction = activeColumn === sort.column ? sort.direction : activeColumn === 'name' ? 'asc' : 'desc';
+  const sortValue = (code: string) => activeColumn === 'score'
+    ? scores.get(code)?.value : matrix.get(code)?.get(Number(activeColumn));
 
-    for (const ind of availableIndicators) {
-      const lowerIsBetter = isLowerBetterIndicator(ind.IndicatorCode, ind);
-      const values = filteredAreas
-        .map(a => ({ code: a.AreaCode, value: matrix.get(a.AreaCode)?.get(ind.IndicatorID) ?? null }))
-        .filter(v => v.value !== null) as { code: string; value: number }[];
+  // Search affects visibility only. Scores always refer to the full peer group.
+  const visible = filteredAreas.filter(area => [area.AreaName, area.AreaCode, area.AreaOdsCode ?? ''].some(
+    value => value.toLowerCase().includes(query.trim().toLowerCase()),
+  )).sort((a, b) => {
+    const order = direction === 'asc' ? 1 : -1;
+    const byName = a.AreaName.localeCompare(b.AreaName);
+    if (activeColumn === 'name') return byName * order;
+    const left = sortValue(a.AreaCode);
+    const right = sortValue(b.AreaCode);
+    if (left == null || right == null) return Number(left == null) - Number(right == null) || byName;
+    return (left - right) * order || byName;
+  });
+  const pinned = filteredAreas.find(a => a.AreaCode === selectedAreaCode);
+  const displayed = pinned ? [pinned, ...visible.filter(a => a !== pinned)] : visible;
 
-      // Sort: for "higher is better", highest = rank 1
-      values.sort((a, b) => lowerIsBetter ? a.value - b.value : b.value - a.value);
+  function ariaSort(column: string) {
+    if (column !== activeColumn) return undefined;
+    return direction === 'asc' ? 'ascending' as const : 'descending' as const;
+  }
 
-      values.forEach((v, idx) => {
-        const percentile = values.length > 1 ? ((values.length - 1 - idx) / (values.length - 1)) * 100 : 50;
-        ranks.get(v.code)?.push(percentile);
-      });
-    }
-
-    const scores = new Map<string, number>();
-    for (const [code, percentiles] of ranks) {
-      if (percentiles.length === 0) {
-        scores.set(code, 0);
-      } else {
-        scores.set(code, percentiles.reduce((s, v) => s + v, 0) / percentiles.length);
-      }
-    }
-    return scores;
-  }, [filteredAreas, availableIndicators, matrix]);
-
-  // Sort areas
-  const sortedAreas = useMemo(() => {
-    const sorted = [...filteredAreas];
-    sorted.sort((a, b) => {
-      let aVal: number | string | null;
-      let bVal: number | string | null;
-
-      if (sort.column === 'name') {
-        aVal = a.AreaName;
-        bVal = b.AreaName;
-        return sort.direction === 'asc'
-          ? aVal.localeCompare(bVal)
-          : bVal.localeCompare(aVal);
-      }
-
-      if (sort.column === 'score') {
-        aVal = areaScores.get(a.AreaCode) ?? 0;
-        bVal = areaScores.get(b.AreaCode) ?? 0;
-      } else {
-        const indId = parseInt(sort.column, 10);
-        aVal = matrix.get(a.AreaCode)?.get(indId) ?? null;
-        bVal = matrix.get(b.AreaCode)?.get(indId) ?? null;
-        if (aVal === null && bVal === null) return 0;
-        if (aVal === null) return 1;
-        if (bVal === null) return -1;
-      }
-
-      const diff = (aVal as number) - (bVal as number);
-      return sort.direction === 'asc' ? diff : -diff;
-    });
-    return sorted;
-  }, [filteredAreas, sort, matrix, areaScores]);
-
-  const handleSort = (column: string) => {
-    setSort(prev =>
-      prev.column === column
-        ? { column, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
-        : { column, direction: 'desc' }
+  function sortButton(column: string, label: string, ascending = false) {
+    const active = column === activeColumn;
+    const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <button type="button" className={cn('inline-flex items-center gap-1 text-left font-semibold hover:underline', active && 'text-nhs-blue')}
+        onClick={() => setSort({ column, direction: (active ? direction === 'desc' : ascending) ? 'asc' : 'desc' })}>
+        {label}<Icon aria-hidden className="size-3 shrink-0" />
+      </button>
     );
-  };
+  }
 
-  const isLoading = dataQueries.some(q => q.isLoading) || englandQueries.some(q => q.isLoading);
-  const isPcn = levelId === SYSTEM_LEVELS.PCN;
-
-  const handleExportCSV = () => {
-    if (sortedAreas.length === 0 || availableIndicators.length === 0) return;
-    const rows = sortedAreas.map(area => {
-      const row: Record<string, unknown> = {
-        'Area': cleanAreaName(area.AreaName),
-        'Area Code': area.AreaCode,
-        'Score': Math.round(areaScores.get(area.AreaCode) ?? 0),
+  function exportRows() {
+    downloadCSV(displayed.map(area => {
+      const score = scores.get(area.AreaCode);
+      const result: Record<string, unknown> = {
+        Area: cleanAreaName(area.AreaName), Code: area.AreaCode,
+        Score: score ? Math.round(score.value) : null, 'Measures scored': score?.count ?? 0,
       };
-      for (const ind of availableIndicators) {
-        row[ind.IndicatorCode] = matrix.get(area.AreaCode)?.get(ind.IndicatorID) ?? '';
+      for (const ind of indicators) {
+        const value = matrix.get(area.AreaCode)?.get(ind.IndicatorID);
+        result[ind.IndicatorCode] = value;
+        result[ind.IndicatorCode + ' gap'] = value == null || ind.baseline == null ? null : formatGap(value - ind.baseline);
       }
-      return row;
-    });
-    const levelName = SYSTEM_LEVEL_NAMES[levelId] ?? 'Unknown';
-    downloadCSV(rows, `benchmarks-${levelName.toLowerCase().replace(/\s+/g, '-')}`, [
-      ['Area Type', levelName],
+      return result;
+    }), 'benchmarks-' + SYSTEM_LEVEL_NAMES[levelId], [
+      ['Peer group', selectedParent?.AreaName ?? 'England'], ['Comparison', baselineName],
+      ['Gaps', 'Area minus comparison, percentage points for percentages or original rate units'],
+      ...indicators.map(ind => [ind.IndicatorCode, [cleanIndicatorTitle(ind.IndicatorShortName), ind.period.TimePeriodName,
+        ind.FormatDisplayName, ind.baseline ?? 'unavailable'].join(' · ')] as [string, string]),
     ]);
-  };
+  }
 
-  // Build indicator link preserving current level/parent context
-  const indicatorHref = (indicatorId: number) => {
-    const params = new URLSearchParams();
-    params.set('level', levelId.toString());
-    if (parentAreaId) params.set('parent', parentAreaId.toString());
-    return `/indicators/${indicatorId}?${params.toString()}`;
-  };
-
-  const renderSortIcon = (column: string) => {
-    if (sort.column !== column) return <ArrowUpDown className="h-3 w-3 opacity-40" />;
-    return sort.direction === 'asc'
-      ? <ArrowUp className="h-3 w-3" />
-      : <ArrowDown className="h-3 w-3" />;
-  };
+  const context = new URLSearchParams({ level: String(levelId) });
+  if (parentAreaId) context.set('parent', String(parentAreaId));
+  const picker = new URLSearchParams(context);
+  if (custom.length) picker.set('codes', custom.join(','));
 
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-
-      <main className="flex-1 bg-nhs-pale-grey/30 p-4 sm:p-6">
-        <div className="mx-auto max-w-[1400px]">
-          {isDataError && <ApiUnavailable className="mb-5" />}
-
-          {/* Page header */}
-          <div className="mb-6">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-nhs-blue/10">
-                <BarChart3 className="h-5 w-5 text-nhs-blue" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-nhs-dark-blue">Benchmarks</h1>
-                <p className="text-sm text-gray-500">
-                  Compare areas across indicators. Areas are ranked against each other — the score shows how consistently an area places near the top (100) or bottom (0) of the group, accounting for polarity.
-                </p>
-                {standardPeriod && (
-                  <div className="flex items-center gap-1.5 mt-1 text-xs text-gray-500">
-                    <Calendar className="h-3 w-3" />
-                    {formatTimePeriod(standardPeriod.TimePeriodName)}
-                    {outcomePeriod && outcomePeriod.TimePeriodName !== standardPeriod.TimePeriodName && (
-                      <span> · Outcomes: {formatTimePeriod(outcomePeriod.TimePeriodName)}</span>
-                    )}
-                  </div>
-                )}
-              </div>
+      <main className="flex-1 bg-slate-50 p-4 sm:p-6">
+        <div className="mx-auto max-w-[1440px] space-y-4">
+          <header className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-nhs-dark-blue">Benchmarks</h1>
+              <p className="mt-1 text-sm text-slate-600">Compare areas on the same measures. Pin an area to keep it in view.</p>
             </div>
-          </div>
-
-          {/* Filters */}
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <Select value={levelId.toString()} onValueChange={(v) => { setLevelId(parseInt(v, 10)); setParentAreaId(undefined); setSelectedAreaCode(null); }}>
-              <SelectTrigger className="h-9 w-full bg-white text-sm sm:w-[160px]" aria-label="Geography level">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LEVEL_OPTIONS.map(l => (
-                  <SelectItem key={l.id} value={l.id.toString()}>{l.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {parentOptions.length > 0 && (
-              <Select
-                value={parentAreaId?.toString() ?? 'all'}
-                onValueChange={(v) => { setParentAreaId(v === 'all' ? undefined : parseInt(v, 10)); setSelectedAreaCode(null); }}
-              >
-                <SelectTrigger className="h-9 w-full bg-white text-sm sm:w-[260px]" aria-label="Parent scope">
-                  <SelectValue placeholder={isPcn ? `Select ${parentLabel}...` : `All ${parentLabel}s`} />
-                </SelectTrigger>
-                <SelectContent>
-                  {!isPcn && <SelectItem value="all">All {parentLabel}s</SelectItem>}
-                  {parentOptions.sort((a, b) => a.AreaName.localeCompare(b.AreaName)).map(area => (
-                    <SelectItem key={area.AreaID} value={area.AreaID.toString()}>
-                      {cleanAreaName(area.AreaName)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
+            <div className="flex flex-wrap items-center gap-3 text-sm font-medium">
+              <Link className="rounded-lg border bg-white px-3 py-2 text-nhs-blue hover:bg-blue-50" href={`/indicators?${picker}`}>
+                {custom.length ? 'Edit selection' : 'Choose indicators'}
+              </Link>
+              <button className="flex items-center gap-2 rounded-lg bg-nhs-blue px-3 py-2 text-white disabled:opacity-50" disabled={isLoading || !displayed.length || !indicators.length}
+                onClick={exportRows}><Download aria-hidden className="size-4" />Export CSV</button>
+            </div>
+          </header>
+          {error && <ApiUnavailable />}
+          <div className="space-y-3 rounded-xl border bg-white p-3 shadow-sm sm:p-4">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:flex-wrap sm:gap-3">
+              <Select value={String(levelId)} onValueChange={v => { setLevelId(Number(v)); setParentAreaId(undefined); setSelectedAreaCode(null); setQuery(''); }}>
+                <SelectTrigger className="w-full min-w-0 sm:w-36" aria-label="Geography level"><SelectValue /></SelectTrigger>
+                <SelectContent>{LEVEL_OPTIONS.map(l => <SelectItem key={l.id} value={String(l.id)}>{l.label}</SelectItem>)}</SelectContent>
               </Select>
-            )}
-
-            <div className="mx-1 hidden h-6 w-px bg-gray-300 sm:block" />
-
-            {/* Section filter pills */}
-            <div className="-mx-1 w-full overflow-x-auto [scrollbar-width:thin] sm:mx-0 sm:w-auto sm:overflow-visible">
-            <div className="flex w-max items-center gap-2 px-1 sm:w-auto sm:flex-wrap">
-            <button
-              onClick={() => setSectionFilter(null)}
-              className={cn(
-                'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
-                !sectionFilter ? 'bg-nhs-dark-blue text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border'
+              {parentOptions.length > 0 && (
+                <Select value={parentAreaId ? String(parentAreaId) : needsScope ? '' : 'all'}
+                  onValueChange={v => { setParentAreaId(v === 'all' ? undefined : Number(v)); setSelectedAreaCode(null); setQuery(''); }}>
+                  <SelectTrigger className="w-36 min-w-0 sm:w-64" aria-label="Parent scope"><SelectValue placeholder={`Select ${parentLabel}`} /></SelectTrigger>
+                  <SelectContent>
+                    {levelId !== SYSTEM_LEVELS.PCN && <SelectItem value="all">All {parentLabel}s</SelectItem>}
+                    {[...parentOptions].sort((a, b) => a.AreaName.localeCompare(b.AreaName)).map(area =>
+                      <SelectItem key={area.AreaID} value={String(area.AreaID)}>{cleanAreaName(area.AreaName)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               )}
-            >
-              <BarChart3 className="h-3 w-3" />
-              Key indicators
-            </button>
-            {dashboardSections.map(s => {
-              const Icon = SECTION_ICONS[s.id];
-              const active = sectionFilter === s.id;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => setSectionFilter(active ? null : s.id)}
-                  className={cn(
-                    'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
-                    active ? 'bg-nhs-dark-blue text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border'
-                  )}
-                >
-                  <Icon className="h-3 w-3" />
-                  {s.name}
+              <label className="relative col-span-2 min-w-0 flex-1 sm:min-w-52">
+                <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-slate-500" />
+                <input type="search" aria-label="Find an area" placeholder="Find an area or code" value={query}
+                  onChange={e => setQuery(e.target.value)} className="h-9 w-full rounded-lg border pr-3 pl-9 text-sm" />
+              </label>
+              <div role="group" aria-label="Display" className="col-span-2 flex rounded-lg bg-slate-100 p-1 [&>button]:flex-1">
+                {['Results', 'Gaps'].map((text, i) => (
+                  <button key={text} aria-pressed={showGaps === Boolean(i)} onClick={() => setShowGaps(Boolean(i))}
+                    className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 aria-pressed:bg-white aria-pressed:text-nhs-blue aria-pressed:shadow-sm">{text}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-1 overflow-x-auto border-t pt-3 whitespace-nowrap sm:flex-wrap">
+              {!!custom.length && <span className="rounded-lg bg-nhs-dark-blue px-3 py-2 text-xs font-medium text-white">Selected ({custom.length})</span>}
+              {[{ id: '', name: 'Key indicators', color: '#003087' }, ...dashboardSections].map(s => (
+                <button key={s.id} aria-pressed={!custom.length && (sectionFilter ?? '') === s.id}
+                  className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 aria-pressed:bg-blue-50 aria-pressed:text-nhs-dark-blue"
+                  onClick={() => { setCustom([]); setSectionFilter(s.id || null); setSort({ column: 'score', direction: 'desc' }); }}>
+                  <span className="size-2 rounded-full" style={{ background: s.color }} aria-hidden />{s.name}
                 </button>
-              );
-            })}
+              ))}
             </div>
-            </div>
-
           </div>
-
-          {/* PCN scoping message */}
-          {isPcn && !parentAreaId && (
-            <div className="flex h-40 items-center justify-center rounded-lg border border-dashed text-gray-500">
-              Select an ICB above to view its PCNs
-            </div>
-          )}
-
-          {/* Empty state when parent filter has no children */}
-          {!isPcn && parentAreaId && filteredAreas.length === 0 && !isLoading && (
-            <div className="flex h-40 items-center justify-center rounded-lg border border-dashed text-gray-500">
-              No areas found for this selection
-            </div>
-          )}
-
-          {/* Unavailable indicators notice */}
-          {unavailableCount > 0 && !isLoading && (!isPcn || parentAreaId) && (
-            <div className="mb-3 flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-700">
-              <Info className="h-3.5 w-3.5 shrink-0" />
-              {unavailableCount} indicator{unavailableCount > 1 ? 's' : ''} not available at {SYSTEM_LEVEL_NAMES[levelId]} level and {unavailableCount > 1 ? 'have' : 'has'} been hidden.
-            </div>
-          )}
-
-          {/* Column key + colour legend */}
-          {(!isPcn || parentAreaId) && availableIndicators.length > 0 && (
-            <div className="mb-3 rounded-lg border bg-white px-4 py-3 text-[11px]">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-0.5">
-                {availableIndicators.map((ind) => {
-                  const Icon = ind.section ? SECTION_ICONS[ind.section.id] : BarChart3;
-                  return (
-                    <Link key={ind.IndicatorID} href={indicatorHref(ind.IndicatorID)} className="flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1.5 hover:text-nhs-blue hover:bg-gray-50 transition-colors">
-                      <Icon className="h-3 w-3 shrink-0 text-gray-500" />
-                      <code className="shrink-0 text-gray-500 font-mono">{ind.IndicatorCode}</code>
-                      <span className="text-gray-600 truncate" title={ind.IndicatorShortName}>
-                        {cleanIndicatorName(ind.IndicatorShortName)}
-                        {isLowerBetterIndicator(ind.IndicatorCode, ind) ? ' ↓' : ''}
-                      </span>
-                    </Link>
-                  );
-                })}
+          {needsScope ? <p className="rounded-xl border border-dashed p-10 text-center">Select an ICB to see its PCNs.</p>
+            : isLoading ? <div role="status" className="space-y-2"><p className="text-sm text-slate-600">Loading area results…</p><Skeleton className="h-80" /></div>
+            : !indicators.length || !filteredAreas.length ? <p>No results available for this selection.</p> : (
+            <section aria-label="Area comparisons" className="overflow-hidden rounded-xl border bg-white shadow-sm">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 text-xs text-slate-600">
+                <span className="font-semibold text-slate-900">{displayed.length} of {filteredAreas.length} {LEVEL_OPTIONS.find(l => l.id === levelId)?.label}</span>
+                <span>Compared with {baselineName}</span>
+                {selectedParent && <button className="font-medium text-nhs-blue hover:underline" onClick={() => setCompareToParent(!compareToParent)}>
+                  Use {compareToParent ? 'England' : cleanAreaName(selectedParent.AreaName)}
+                </button>}
+                {scoreCount > 0 && <div className="flex flex-wrap items-center gap-3">
+                  <span className="rounded bg-teal-50 px-2 py-1 text-teal-900">Favourable</span>
+                  <span className="rounded bg-slate-100 px-2 py-1">Similar</span>
+                  <span className="rounded bg-rose-50 px-2 py-1 text-rose-900">Unfavourable</span>
+                </div>}
+                <span className="ml-auto">{standardPeriod?.TimePeriodName} · Outcomes {outcomePeriod?.TimePeriodName}</span>
               </div>
-              <div className="mt-2 pt-2 border-t flex flex-wrap items-center gap-4 text-gray-500">
-                <span className="text-gray-500 font-medium">vs {baselineName}:</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-sm bg-green-100 border border-green-200" /> Better
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-sm bg-amber-50 border border-amber-200" /> Similar
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-100 border border-red-200" /> Worse
-                </div>
-                <span>↓ = lower is better</span>
-                {parentAreaId && (
-                  <button
-                    onClick={() => setCompareToParent(!compareToParent)}
-                    className="ml-auto text-[11px] text-nhs-blue hover:underline"
-                  >
-                    Compare to {compareToParent ? 'England' : cleanAreaName(selectedParent?.AreaName ?? '')} instead
-                  </button>
-                )}
+              {unavailable > 0 && <p className="bg-amber-50 px-4 py-2 text-sm">{unavailable} unavailable at this level</p>}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-xs text-slate-600">
+                <span className="sm:hidden">Swipe across for more measures</span>
+                {showGaps && <span>Area minus comparison in percentage points (pp) or rate units.</span>}
+                <details>
+                  <summary className="cursor-pointer font-medium text-nhs-blue">How to read the table</summary>
+                  <p className="mt-2 max-w-3xl leading-5">
+                    Score is the mean percentile across available directional indicators in the full peer group. Higher is better.
+                    Ties share a percentile. Each measure needs at least two results. Descriptive measures, including prevalence, are unscored.
+                    Similar means within 0.5 display units of the comparison. Colour describes the result, not statistical significance.
+                    A dash means there is no comparable value. Search keeps the same peer group and CSV includes the visible rows.
+                  </p>
+                </details>
+                {pinned && <Link href={`/dashboard?area=${pinned.AreaID}`} className="font-medium text-nhs-blue hover:underline">Open {cleanAreaName(pinned.AreaName)} dashboard</Link>}
               </div>
-            </div>
-          )}
 
-          {/* No data state */}
-          {(!isPcn || parentAreaId) && !isLoading && availableIndicators.length === 0 && (
-            <div className="flex h-40 items-center justify-center rounded-lg border border-dashed text-gray-500">
-              No indicators available at {SYSTEM_LEVEL_NAMES[levelId]} level for this section
-            </div>
-          )}
-
-          {/* Heatmap Table */}
-          {(!isPcn || parentAreaId) && (availableIndicators.length > 0 || isLoading) && (
-            <>
-            <p className="mb-2 text-[11px] text-gray-400 sm:hidden">Swipe sideways to see every indicator column.</p>
-            <div className="rounded-lg border bg-white overflow-x-auto">
-              <TooltipProvider delayDuration={200}>
-                <Table>
-                  <TableHeader>
-                    <TableRow className="border-b-2">
-                      <TableHead
-                        className="sticky left-0 z-20 bg-white cursor-pointer hover:bg-gray-50 w-[180px] max-w-[220px]"
-                        onClick={() => handleSort('name')}
-                      >
-                        <div className="flex items-center gap-1">
-                          {SYSTEM_LEVEL_NAMES[levelId]} {renderSortIcon('name')}
-                        </div>
-                      </TableHead>
-                      <TableHead
-                        className="cursor-pointer hover:bg-gray-50 text-center w-[60px]"
-                        onClick={() => handleSort('score')}
-                      >
-                        <div className="flex items-center justify-center gap-1 text-[11px]">
-                          Score {renderSortIcon('score')}
-                        </div>
-                      </TableHead>
-                      {availableIndicators.map((ind) => (
-                        <TableHead
-                          key={ind.IndicatorID}
-                          className="cursor-pointer hover:bg-gray-50 text-center px-1"
-                          onClick={() => handleSort(ind.IndicatorID.toString())}
-                        >
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <div className="flex items-center justify-center gap-0.5">
-                                <code className="text-[9px] font-semibold text-gray-500">
-                                  {ind.IndicatorCode}
-                                </code>
-                                {renderSortIcon(ind.IndicatorID.toString())}
-                              </div>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p className="text-xs font-medium">{cleanIndicatorName(ind.IndicatorShortName)}</p>
-                              <p className="text-xs text-gray-400">{isLowerBetterIndicator(ind.IndicatorCode, ind) ? 'Lower is better' : 'Higher is better'}</p>
-                              <Link href={indicatorHref(ind.IndicatorID)} onClick={e => e.stopPropagation()} className="text-xs text-white hover:underline mt-1 block">
-                                View indicator details ↗
-                              </Link>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TableHead>
+              <div className="max-h-[68vh] overflow-auto border-t" tabIndex={0} role="region" aria-label="Scrollable benchmark results">
+                <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+                  <thead className="sticky top-0 z-20 bg-slate-50 shadow-sm">
+                    <tr className="align-bottom text-left text-xs text-slate-800">
+                      <th scope="col" aria-sort={ariaSort('name')} className="sticky left-0 z-10 min-w-32 bg-slate-50 px-3 py-3 sm:min-w-56">{sortButton('name', 'Area', true)}</th>
+                      {!!scores.size && <th scope="col" aria-sort={ariaSort('score')} className="px-2 py-3 text-center">{sortButton('score', 'Score')}</th>}
+                      {indicators.map(ind => (
+                        <th scope="col" aria-sort={ariaSort(String(ind.IndicatorID))} className="min-w-36 max-w-52 border-l px-3 py-3 font-normal" key={ind.IndicatorID}>
+                          <Link href={`/indicators/${ind.IndicatorID}?${context}`} className="mb-2 inline-flex items-center gap-1 text-[11px] font-medium text-nhs-blue hover:underline">
+                            {ind.IndicatorCode}<ExternalLink className="size-3" aria-hidden />
+                          </Link>
+                          <div>{sortButton(String(ind.IndicatorID), cleanIndicatorTitle(ind.IndicatorShortName), ind.direction === 'lower')}</div>
+                          <p className="mt-1 text-[11px] text-slate-600">{ind.direction ? (ind.direction === 'lower' ? 'Lower' : 'Higher') + ' is better' : 'Descriptive'}</p>
+                          {!ind.FormatDisplayName.includes('%') && <p className="text-[11px] text-slate-600">{ind.FormatDisplayName}</p>}
+                        </th>
                       ))}
-                    </TableRow>
-                    {/* Baseline row */}
-                    <TableRow className="bg-gray-50 border-b-2">
-                      <TableCell className="sticky left-0 z-20 bg-gray-50 font-semibold text-sm">
-                        {baselineName}
-                      </TableCell>
-                      <TableCell className="text-center text-xs text-gray-400">—</TableCell>
-                      {availableIndicators.map(ind => {
-                        const val = baselineValues.get(ind.IndicatorID);
-                        return (
-                          <TableCell key={ind.IndicatorID} className="text-center text-xs font-medium text-gray-700 px-1">
-                            {val !== null && val !== undefined ? formatValue(val, ind.FormatDisplayName) : '—'}
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {isLoading ? (
-                      Array.from({ length: Math.min(sortedAreas.length || 10, 15) }).map((_, i) => (
-                        <TableRow key={i}>
-                          <TableCell className="sticky left-0 z-10 bg-white">
-                            {sortedAreas[i] ? <span className="text-sm text-gray-400">{cleanAreaName(sortedAreas[i].AreaName)}</span> : <Skeleton className="h-4 w-32" />}
-                          </TableCell>
-                          <TableCell><Skeleton className="h-4 w-8 mx-auto" /></TableCell>
-                          {(availableIndicators.length > 0 ? availableIndicators : selectedIndicators).map((_, j) => (
-                            <TableCell key={j}><Skeleton className="h-4 w-10 mx-auto" /></TableCell>
-                          ))}
-                        </TableRow>
-                      ))
-                    ) : (
-                      sortedAreas.map((area) => {
-                        const score = areaScores.get(area.AreaCode) ?? 0;
-                        const scoreColor = score >= 66 ? 'text-green-700 bg-green-50' : score >= 33 ? 'text-amber-700 bg-amber-50' : 'text-red-700 bg-red-50';
-                        const isSelected = area.AreaCode === selectedAreaCode;
-
-                        const rowHighlight = isSelected
-                          ? 'shadow-[inset_0_1px_0_0_var(--color-nhs-blue),inset_0_-1px_0_0_var(--color-nhs-blue)]'
-                          : '';
-
-                        return (
-                          <TableRow
-                            key={area.AreaCode}
-                            className={cn('hover:bg-gray-50/50 cursor-pointer')}
-                            onClick={() => setSelectedAreaCode(isSelected ? null : area.AreaCode)}
-                          >
-                            <TableCell className={cn(
-                              'sticky left-0 z-10 text-sm font-medium max-w-[220px] truncate',
-                              isSelected
-                                ? 'bg-white text-nhs-blue font-semibold shadow-[inset_2px_0_0_0_var(--color-nhs-blue),inset_0_1px_0_0_var(--color-nhs-blue),inset_0_-1px_0_0_var(--color-nhs-blue)]'
-                                : 'bg-white text-gray-900'
-                            )}>
-                              {cleanAreaName(area.AreaName)}
-                            </TableCell>
-                            <TableCell className={cn('text-center', rowHighlight)}>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Badge variant="outline" className={cn('text-[10px] tabular-nums cursor-help', scoreColor)}>
-                                    {Math.round(score)}
-                                  </Badge>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <p className="text-xs font-medium">Score: {Math.round(score)} / 100</p>
-                                  <p className="text-xs text-gray-400 max-w-[200px]">
-                                    {score >= 66
-                                      ? 'Consistently ranks near the top of this group'
-                                      : score >= 33
-                                      ? 'Ranks around the middle of this group'
-                                      : 'Consistently ranks near the bottom of this group'}
-                                  </p>
-                                </TooltipContent>
-                              </Tooltip>
-                            </TableCell>
-                            {availableIndicators.map((ind, indIdx) => {
-                              const val = matrix.get(area.AreaCode)?.get(ind.IndicatorID) ?? null;
-                              const engVal = baselineValues.get(ind.IndicatorID) ?? null;
-                              const lowerIsBetter = isLowerBetterIndicator(ind.IndicatorCode, ind);
-                              const style = getCellStyle(val, engVal, lowerIsBetter);
-                              const isLast = indIdx === availableIndicators.length - 1;
-
-                              return (
-                                <TableCell
-                                  key={ind.IndicatorID}
-                                  className={cn(
-                                    'text-center text-xs tabular-nums px-1',
-                                    style.bg, style.text, rowHighlight,
-                                    isSelected && isLast && 'shadow-[inset_0_1px_0_0_var(--color-nhs-blue),inset_0_-1px_0_0_var(--color-nhs-blue),inset_-2px_0_0_0_var(--color-nhs-blue)]'
-                                  )}
-                                >
-                                  {val !== null ? formatValue(val, ind.FormatDisplayName) : '—'}
-                                </TableCell>
-                              );
-                            })}
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </TooltipProvider>
-              {isLoading ? (
-                <p className="px-4 py-2 text-[11px] text-gray-500">
-                  Loading data{(levelId === SYSTEM_LEVELS.PCN || levelId === SYSTEM_LEVELS.SUB_ICB) ? ' — larger datasets may take a moment on first load' : ''}...
-                </p>
-              ) : sortedAreas.length > 0 && (
-                <div className="flex justify-end px-4 py-2">
-                  <button
-                    onClick={handleExportCSV}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 transition-colors"
-                  >
-                    <Download className="h-3 w-3" />
-                    Export CSV
-                  </button>
-                </div>
-              )}
-            </div>
-            </>
+                    </tr>
+                    <tr className="bg-nhs-dark-blue text-white">
+                      <th scope="row" className="sticky left-0 max-w-56 bg-nhs-dark-blue px-3 py-2 text-left font-medium">{baselineName}</th>
+                      {!!scores.size && <td className="text-center">—</td>}
+                      {indicators.map(ind => <td key={ind.IndicatorID} className="px-3 py-2 text-right font-medium">
+                        {ind.baseline == null ? '—' : formatValue(ind.baseline, ind.FormatDisplayName)}
+                      </td>)}
+                    </tr>
+                    {pinned && renderRow(pinned)}
+                  </thead>
+                  <tbody>
+                    {displayed.filter(area => area !== pinned).map(renderRow)}
+                  </tbody>
+                </table>
+                {!visible.length && <p className="p-6 text-sm text-slate-600">{pinned ? 'No other areas match. Your pinned area is still shown.' : 'No matching areas.'} <button type="button" className="font-medium text-nhs-blue hover:underline" onClick={() => setQuery('')}>Clear search</button></p>}
+              </div>
+            </section>
           )}
-
         </div>
       </main>
-
       <Footer />
     </div>
   );
+
+  function renderRow(area: (typeof filteredAreas)[number]) {
+    const score = scores.get(area.AreaCode);
+    const selected = pinned === area;
+    const name = cleanAreaName(area.AreaName);
+    return (
+      <tr key={area.AreaCode} className={cn('group', selected && '[&>*]:border-b-2 [&>*]:border-nhs-blue')}>
+        <th scope="row" className={cn('sticky left-0 z-10 max-w-64 border-b text-left font-medium', selected ? 'bg-blue-50 text-nhs-blue' : 'bg-white group-hover:bg-slate-50')}>
+          <button type="button" aria-pressed={selected} aria-label={`${selected ? 'Unpin' : 'Pin'} ${name}`} onClick={() => setSelectedAreaCode(selected ? null : area.AreaCode)}
+            className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs sm:text-sm">
+            <Pin aria-hidden className={cn('size-3.5 shrink-0 text-slate-400 group-hover:text-nhs-blue', selected && 'fill-current text-nhs-blue')} />
+            {name}
+          </button>
+        </th>
+        {!!scores.size && <td className="border-b bg-white px-2 py-2 text-center">
+          {score ? <span title={`Based on ${score.count} of ${scoreCount} measures`} className="font-semibold text-slate-800">
+            {Math.round(score.value)}
+            {score.count < scoreCount && <small className="block font-normal text-slate-600">{score.count}/{scoreCount}</small>}
+          </span> : '—'}
+        </td>}
+        {indicators.map(ind => {
+          const value = matrix.get(area.AreaCode)?.get(ind.IndicatorID);
+          const gap = value == null || ind.baseline == null ? null : value - ind.baseline;
+          const favourable = gap != null && (ind.direction === 'lower' ? gap < 0 : gap > 0);
+          const status = gap == null || !ind.direction ? null : Math.abs(gap) <= COMPARISON_TOLERANCE ? 'Similar' : favourable ? 'Favourable' : 'Unfavourable';
+          const difference = gap == null ? '—' : formatGap(gap) + (ind.FormatDisplayName.includes('%') ? ' pp' : '');
+          const result = value == null ? '—' : formatValue(value, ind.FormatDisplayName);
+          return (
+            <td key={ind.IndicatorID} title={`${name} · ${result} · Gap ${difference}`} className={cn(
+              'border-b border-l px-3 py-2 text-right group-hover:brightness-95',
+              !status ? 'bg-white' : status === 'Similar' ? 'bg-slate-50' : favourable ? 'bg-teal-50 text-teal-900' : 'bg-rose-50 text-rose-900',
+            )}>
+              {showGaps ? difference : result}
+              {status && <span className="sr-only"> {status}</span>}
+            </td>
+          );
+        })}
+      </tr>
+    );
+  }
 }

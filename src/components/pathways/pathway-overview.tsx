@@ -95,10 +95,10 @@ function PathwayCard({
 
   const worstStage = useMemo(() => {
     let worst: StageData | null = null;
-    let worstScore = 0;
+    let worstScore = -COMPARISON_TOLERANCE;
     for (const group of stageGroups) {
       for (const item of group.indicators) {
-        if (item.gap === null) continue;
+        if (item.gap === null || item.stage.type === 'prevalence') continue;
         const score = item.stage.higherIsBetter ? item.gap : -item.gap;
         if (score < worstScore) {
           worst = item;
@@ -151,17 +151,17 @@ function PathwayCard({
                 )}
               >
                 <div className="border-b border-gray-100 px-4 py-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">{group.stage.type}</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{group.stage.type}</p>
                   <p className="mt-1 text-sm font-semibold text-gray-800">{group.stage.name}</p>
                   <p className="mt-0.5 text-xs text-gray-500">{group.stage.description}</p>
                 </div>
 
                 {group.indicators.length === 0 ? (
-                  <p className="px-4 py-4 text-xs text-gray-400">No data</p>
+                  <p className="px-4 py-4 text-xs text-gray-600">No data</p>
                 ) : (
                   <div className="divide-y divide-gray-100">
                     {group.indicators.map((item) => {
-                      const direction = getGapDirection(item.gap, item.stage.higherIsBetter);
+                      const direction = item.stage.type === 'prevalence' ? null : getGapDirection(item.gap, item.stage.higherIsBetter);
                       return (
                         <Link
                           key={item.indicatorCode}
@@ -175,16 +175,16 @@ function PathwayCard({
                             <p className="text-xs font-medium leading-4 text-gray-800 group-hover:text-nhs-blue">{item.indicatorName}</p>
                             <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-300 group-hover:text-nhs-blue" />
                           </div>
-                          <p className="mt-1 font-mono text-[10px] text-gray-400">{item.indicatorCode}</p>
+                          <p className="mt-1 font-mono text-[11px] text-gray-600">{item.indicatorCode}</p>
                           <div className="mt-2 flex items-baseline gap-1.5">
                             <span className="text-base font-semibold tabular-nums text-gray-900">{formatValue(item.value!, item.formatDisplayName)}</span>
                             {item.baselineValue !== null && (
-                              <span className="text-xs tabular-nums text-gray-400">vs {formatValue(item.baselineValue, item.formatDisplayName)}</span>
+                              <span className="text-xs tabular-nums text-gray-600">vs {formatValue(item.baselineValue, item.formatDisplayName)}</span>
                             )}
                           </div>
                           <p className={cn(
                             'mt-1 text-xs font-medium tabular-nums',
-                            direction === 'ahead' ? 'text-nhs-green' : direction === 'behind' ? 'text-nhs-red' : 'text-gray-500',
+                            direction === 'ahead' ? 'text-emerald-800' : direction === 'behind' ? 'text-red-700' : 'text-gray-500',
                           )}>
                             {getGapLabel(item, baselineName)}
                           </p>

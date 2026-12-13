@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { IndicatorWithData } from '@/lib/api/types';
@@ -31,10 +31,11 @@ export function PrioritiesCard({
   isLoadingBaseline = false,
 }: PrioritiesCardProps) {
   const searchParams = useSearchParams();
+  const [expanded, setExpanded] = useState(false);
 
   const priorities = useMemo(
-    () => buildFocusSignals(indicators, baselineIndicators, maxItems),
-    [indicators, baselineIndicators, maxItems],
+    () => baselineIndicators.length ? buildFocusSignals(indicators, baselineIndicators, Infinity) : [],
+    [indicators, baselineIndicators],
   );
 
   return (
@@ -44,7 +45,7 @@ export function PrioritiesCard({
           <div className="flex items-baseline gap-2">
             <h2 id="priorities-heading" className="text-base font-semibold text-gray-900">Focus signals</h2>
             {!isLoadingBaseline && priorities.length > 0 && (
-              <span className="text-sm tabular-nums text-gray-500">{priorities.length} signals</span>
+              <span className="text-sm tabular-nums text-gray-500">{priorities.length}</span>
             )}
           </div>
           <p className="mt-0.5 text-xs text-gray-500">
@@ -84,8 +85,10 @@ export function PrioritiesCard({
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           Comparing with {baselineName}…
         </div>
+      ) : !baselineIndicators.length ? (
+        <p className="px-4 py-4 text-sm text-slate-600">No comparison data available for {baselineName}.</p>
       ) : priorities.length === 0 ? (
-        <div className="flex items-center gap-2 px-4 py-4 text-sm text-nhs-green">
+        <div className="flex items-center gap-2 px-4 py-4 text-sm text-emerald-800">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           No indicators meet the focus-signal criteria.
         </div>
@@ -100,7 +103,7 @@ export function PrioritiesCard({
             <span />
           </div>
           <ul className="divide-y divide-gray-100">
-            {priorities.map(({ indicator, category, value, baselineValue, gap, trend, trendDirection, trendValues, peerBand, comparisonIsClear, section, lowerIsBetter, isRecordedPrevalence, usesAgeStandardised }) => {
+            {priorities.slice(0, expanded ? undefined : maxItems).map(({ indicator, category, value, baselineValue, gap, trend, trendDirection, trendValues, peerBand, comparisonIsClear, section, lowerIsBetter, isRecordedPrevalence, usesAgeStandardised }) => {
               const fmt = indicator.FormatDisplayName;
               const gapIsBad = gap !== null && (lowerIsBetter ? gap > 0 : gap < 0);
               const trendIsBad = trend !== null && (lowerIsBetter ? trend > 0 : trend < 0);
@@ -113,7 +116,7 @@ export function PrioritiesCard({
                   className="group grid gap-3 px-4 py-3 hover:bg-nhs-pale-grey/40 focus-visible:bg-nhs-pale-grey/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-nhs-blue lg:grid-cols-[minmax(14rem,1fr)_7rem_10rem_9rem_10rem_1rem] lg:items-center lg:gap-4"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-gray-900 group-hover:text-nhs-blue">
+                    <p className="text-sm font-medium text-gray-900 group-hover:text-nhs-blue">
                       {cleanName(indicator.IndicatorShortName)}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
@@ -127,12 +130,12 @@ export function PrioritiesCard({
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 lg:block lg:text-right">
-                    <span className="text-xs text-gray-400 lg:hidden">Area result</span>
+                    <span className="text-xs text-gray-600 lg:hidden">Area result</span>
                     <span className="text-sm font-semibold tabular-nums text-gray-900">{formatValue(value, fmt)}</span>
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-gray-400 lg:hidden">Peer position</span>
+                    <span className="text-xs text-gray-600 lg:hidden">Peer position</span>
                     <div className="w-full max-w-[10rem]">
                       <PeerRangeBar
                         value={value}
@@ -144,44 +147,44 @@ export function PrioritiesCard({
                         formatDisplayName={fmt}
                       />
                       <span className={cn(
-                        'mt-0.5 block text-[10px] font-medium',
-                        peerBand === 'worst' ? 'text-nhs-red' : 'text-amber-700',
+                        'mt-0.5 block text-[11px] font-medium',
+                        peerBand === 'worst' ? 'text-red-700' : 'text-amber-700',
                       )}>{peerLabel}</span>
                     </div>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 text-xs lg:block">
-                    <span className="text-gray-400 lg:hidden">Against {baselineName}</span>
+                    <span className="text-gray-600 lg:hidden">Against {baselineName}</span>
                     {gap === null || baselineValue === null ? (
-                      <span className="text-gray-400">Not available</span>
+                      <span className="text-gray-600">Not available</span>
                     ) : isRecordedPrevalence ? (
                       <span>
                         <span className="block font-medium text-gray-600">{formatAbsDiff(gap, fmt)} {gap < 0 ? 'lower' : 'higher'}</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : gapIsBad && comparisonIsClear ? (
                       <span>
-                        <span className="block font-medium text-nhs-red">{formatAbsDiff(gap, fmt)} worse</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="block font-medium text-red-700">{formatAbsDiff(gap, fmt)} worse</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : gapIsBad ? (
                       <span>
                         <span className="block font-medium text-gray-500">No clear difference</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : (
                       <span>
-                        <span className="block font-medium text-nhs-green">{formatAbsDiff(gap, fmt)} better</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="block font-medium text-emerald-800">{formatAbsDiff(gap, fmt)} better</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     )}
                   </div>
 
                   <div className={cn(
                     'flex items-baseline justify-between gap-2 text-xs font-medium lg:block',
-                    trendIsBad ? 'text-nhs-red' : trendDirection === 'flat' || trend === null ? 'text-gray-500' : 'text-nhs-green',
+                    trendIsBad ? 'text-red-700' : trendDirection === 'flat' || trend === null ? 'text-gray-500' : 'text-emerald-800',
                   )}>
-                    <span className="text-gray-400 lg:hidden">Recent change</span>
+                    <span className="text-gray-600 lg:hidden">Recent change</span>
                     <span>
                       {trendValues.length < 2 || trend === null
                         ? 'Not enough history'
@@ -199,7 +202,12 @@ export function PrioritiesCard({
               );
             })}
           </ul>
-          <p className="border-t border-gray-100 px-4 py-2 text-right text-[11px] text-gray-400">Ordered by peer position.</p>
+          {priorities.length > maxItems && (
+            <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}
+              className="w-full border-t border-gray-100 px-4 py-3 text-sm font-medium text-nhs-blue hover:bg-slate-50">
+              {expanded ? 'Show fewer signals' : `Show all ${priorities.length} signals`}
+            </button>
+          )}
         </>
       )}
     </section>

@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { ArrowLeft } from 'lucide-react';
+import { IndicatorUnavailable } from '@/components/indicator-detail/indicator-unavailable';
 import { Footer } from '@/components/layout/footer';
 import { Header } from '@/components/layout/header';
 import { Badge } from '@/components/ui/badge';
@@ -20,7 +21,7 @@ function cleanIndicatorTitle(name: string) {
 
 const ChoroplethMap = dynamic(
   () => import('@/components/charts/choropleth-map').then((m) => m.ChoroplethMap),
-  { ssr: false, loading: () => <div className="flex h-[400px] items-center justify-center text-gray-400">Loading map...</div> }
+  { ssr: false, loading: () => <div className="flex h-[400px] items-center justify-center text-gray-600">Loading map...</div> }
 );
 import {
   IndicatorNav,
@@ -74,9 +75,8 @@ function convertCategoryToRawData(
 
 export default function IndicatorDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const routeIndicatorId = parseInt(params.id as string, 10);
+  const routeIndicatorId = Number(params.id);
   const [selectedIndicatorId, setSelectedIndicatorId] = useState(routeIndicatorId);
 
   const { organisation, levelId, isEngland, isLoading: isLoadingOrg, baseline } = useOrganisation();
@@ -110,25 +110,18 @@ export default function IndicatorDetailPage() {
       .replace(/ Primary Care Network$/, '');
   }, [baseline]);
 
-  // Redirect if no organisation
-  useEffect(() => {
-    if (!isLoadingOrg && !organisation) {
-      router.push('/');
-    }
-  }, [isLoadingOrg, organisation, router]);
-
   // Get latest time periods for both standard and outcome indicators
-  const { data: latestStandardPeriod } = useLatestTimePeriod('standard');
+  const { data: latestStandardPeriod, isPending: loadingPeriods, isError: periodError } = useLatestTimePeriod('standard');
   const { data: latestOutcomePeriod } = useLatestTimePeriod('outcome');
 
   // Fetch standard indicators
-  const { data: standardIndicators, isLoading: isLoadingStandard } = useAreaIndicators(
+  const { data: standardIndicators, isLoading: isLoadingStandard, isError: standardError } = useAreaIndicators(
     latestStandardPeriod?.TimePeriodID,
     organisation?.AreaID
   );
 
   // Fetch outcome indicators (different time period)
-  const { data: outcomeIndicators, isLoading: isLoadingOutcome } = useAreaIndicators(
+  const { data: outcomeIndicators, isLoading: isLoadingOutcome, isError: outcomeError } = useAreaIndicators(
     latestOutcomePeriod?.TimePeriodID,
     organisation?.AreaID
   );
@@ -598,15 +591,17 @@ export default function IndicatorDetailPage() {
     NotificationCount: indicator.NotificationCount ?? 0,
   }) : null, [indicator]);
 
-  // Don't render if redirecting
-  if (!organisation && !isLoadingOrg) return null;
+  if (!indicator && !isLoadingOrg && !loadingPeriods && !isLoadingArea) {
+    return <IndicatorUnavailable failed={periodError || standardError || outcomeError} dashboardHref={buildUrl('/dashboard', searchParams)} />;
+  }
 
-  if (!indicator || !indicatorForComponents || isLoadingArea) {
+  if (!indicator || !indicatorForComponents) {
     return (
       <div className="flex min-h-screen flex-col">
         <Header />
         <main className="flex-1 bg-nhs-pale-grey/30 p-4 sm:p-6">
           <div className="mx-auto max-w-6xl space-y-4">
+            <h1 role="status" className="sr-only">Loading indicator data</h1>
             <Skeleton className="h-8 w-64 max-w-full" />
             <Skeleton className="h-4 w-96 max-w-full" />
             <Skeleton className="h-[400px]" />
@@ -633,11 +628,11 @@ export default function IndicatorDetailPage() {
                   </Link>
                   <span aria-hidden>/</span>
                   <span className="font-medium text-gray-700">{isEngland ? 'England' : areaName}</span>
-                  {!isEngland && <span className="text-gray-400">{organisation?.SystemLevelName}</span>}
+                  {!isEngland && <span className="text-gray-600">{organisation?.SystemLevelName}</span>}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <h1 className="text-pretty text-xl font-bold text-nhs-dark-blue sm:text-2xl">{cleanIndicatorTitle(indicator.IndicatorShortName)}</h1>
-                  <span className="font-mono text-xs text-gray-400">{indicator.IndicatorCode}</span>
+                  <span className="font-mono text-xs text-gray-600">{indicator.IndicatorCode}</span>
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <Badge variant={indicator.IndicatorTypeName === 'Outcome' ? 'secondary' : 'default'}>
                       {indicator.IndicatorTypeName}
@@ -751,7 +746,7 @@ export default function IndicatorDetailPage() {
               <Card className="gap-2 py-4">
                 <CardHeader className="gap-1">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg">National Map</CardTitle>
+                    <CardTitle className="text-lg">National map</CardTitle>
                     <CSVButton onClick={() => {
                       const rows = nationalData
                         .filter(d => d.Value !== null)
@@ -782,7 +777,7 @@ export default function IndicatorDetailPage() {
                     data={mapData}
                     levelId={nationalLevelId ?? SYSTEM_LEVELS.ICB}
                     selectedAreaCode={organisation?.AreaCode}
-                    baselineValue={baselineData?.Value ?? null}
+                    baselineValue={indicatorSection?.id === 'prevalence' ? null : baselineData?.Value ?? null}
                     baselineName={baselineName}
                     lowerIsBetter={lowerIsBetter}
                     formatValue={formatFn}

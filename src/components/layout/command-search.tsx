@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useMemo, useRef, useEffect, useCallback, type ComponentType } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState, useMemo, useCallback, type ComponentType } from 'react';
+import { useRouter } from 'next/navigation';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   Kbd,
@@ -22,13 +22,11 @@ import { useLatestTimePeriod } from '@/lib/hooks/use-time-periods';
 import { useAllAreas } from '@/lib/hooks/use-areas';
 import { useAreaIndicators } from '@/lib/hooks/use-area-indicators';
 import { getAreaDisplayName } from '@/lib/api';
-import { SYSTEM_LEVEL_NAMES } from '@/lib/constants/geography';
-import { buildUrl } from '@/lib/utils/url';
+import { ENGLAND_DASHBOARD_HREF, SYSTEM_LEVEL_NAMES } from '@/lib/constants/geography';
 import type { Area } from '@/lib/api/types';
-import { findKnownParentArea } from '@/lib/utils/geography';
+import { findKnownParentArea, searchAreas } from '@/lib/utils/geography';
 
 interface CommandSearchProps {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -46,31 +44,29 @@ const PAGES = [
   { id: 'dashboard', title: 'Dashboard', subtitle: 'Overview of all indicators', path: '/dashboard', icon: LayoutDashboard },
   { id: 'indicators', title: 'Indicators', subtitle: 'Browse and explore all indicators', path: '/indicators', icon: List },
   { id: 'benchmarks', title: 'Benchmarks', subtitle: 'Rank and compare areas across indicators', path: '/benchmarks', icon: BarChart3 },
-  { id: 'skills', title: 'Ask with AI', subtitle: 'Query data in ChatGPT or Claude', path: '/skills', icon: Bot },
-  { id: 'england', title: 'England Overview', subtitle: 'National-level data', path: '/dashboard', isEngland: true, icon: Globe },
+  { id: 'skills', title: 'Ask AI', subtitle: 'Query data in ChatGPT or Claude', path: '/skills', icon: Bot },
+  { id: 'england', title: 'England overview', subtitle: 'National-level data', path: '/dashboard', isEngland: true, icon: Globe },
 ];
 
-export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
+export function CommandSearch({ onOpenChange }: CommandSearchProps) {
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { organisation, setOrganisation } = useOrganisation();
 
   // Lazy-load area data (cached after first fetch)
   const { data: latestPeriod } = useLatestTimePeriod('standard');
   const { areasByLevel, isLoading: isLoadingAreas } = useAllAreas(latestPeriod?.TimePeriodID);
 
-  // Indicator data (only if org is set — already cached from dashboard)
-  const { data: standardIndicators } = useAreaIndicators(
+  const areaId = organisation?.AreaID ?? 1;
+  const { data: standardIndicators, isLoading: loadingStandards } = useAreaIndicators(
     latestPeriod?.TimePeriodID,
-    organisation?.AreaID
+    areaId
   );
   const { data: latestOutcomePeriod } = useLatestTimePeriod('outcome');
-  const { data: outcomeIndicators } = useAreaIndicators(
+  const { data: outcomeIndicators, isLoading: loadingOutcomes } = useAreaIndicators(
     latestOutcomePeriod?.TimePeriodID,
-    organisation?.AreaID
+    areaId
   );
   const allIndicators = useMemo(() => {
     if (!standardIndicators && !outcomeIndicators) return [];
@@ -124,9 +120,9 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
               SystemLevelID: 1,
               SystemLevelName: 'England',
             });
-            router.push('/dashboard?area=1');
+            router.push(ENGLAND_DASHBOARD_HREF);
           } else {
-            router.push(buildUrl(page.path, searchParams));
+            router.push(page.path === '/dashboard' ? `/dashboard?area=${areaId}` : page.path);
           }
           onOpenChange(false);
         },
@@ -135,20 +131,14 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
 
     // Organisations
     if (q.length >= 2) {
-      const orgResults = allOrgs
-        .filter((area) => {
-          const name = area.AreaName.toLowerCase();
-          const parentName = getParentName(area)?.toLowerCase() ?? '';
-          return name.includes(q) || parentName.includes(q);
-        })
-        .slice(0, 20);
+      const orgResults = searchAreas(allOrgs, parentLookup, q).slice(0, 20);
 
       for (const area of orgResults) {
         items.push({
           id: `org-${area.AreaID}`,
           type: 'org',
           title: getAreaDisplayName(area),
-          subtitle: getParentName(area),
+          subtitle: [getParentName(area), area.AreaCode].filter(Boolean).join(' · '),
           badge: SYSTEM_LEVEL_NAMES[area.SystemLevelID],
           action: () => {
             setOrganisation(area);
@@ -159,7 +149,6 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
       }
     }
 
-    // Indicators (only if org is set and query matches)
     if (q.length >= 2 && allIndicators.length > 0) {
       const indicatorResults = allIndicators
         .filter((ind) => {
@@ -176,7 +165,9 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
           title: ind.IndicatorShortName.replace(/\s*\(CVDP\d+[A-Z]+\)/, '').trim(),
           subtitle: ind.IndicatorCode,
           action: () => {
-            router.push(buildUrl(`/dashboard/${ind.IndicatorID}`, searchParams));
+            router.push(organisation
+              ? `/dashboard/${ind.IndicatorID}?area=${organisation.AreaID}`
+              : `/indicators/${ind.IndicatorID}`);
             onOpenChange(false);
           },
         });
@@ -184,25 +175,14 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
     }
 
     return items;
-  }, [query, allOrgs, allIndicators, getParentName, setOrganisation, router, searchParams, onOpenChange]);
-
-  // Reset state when dialog opens/closes
-  useEffect(() => {
-    if (!open) return;
-    const timer = setTimeout(() => {
-      setQuery('');
-      setHighlightedIndex(0);
-      inputRef.current?.focus();
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [open]);
+  }, [query, allOrgs, parentLookup, areaId, allIndicators, getParentName, setOrganisation, router, organisation, onOpenChange]);
 
   const listRef = useActiveResultScroll<HTMLDivElement>(results[highlightedIndex]?.id);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIndex((i) => Math.min(i + 1, results.length - 1));
+      setHighlightedIndex((i) => Math.max(0, Math.min(i + 1, results.length - 1)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIndex((i) => Math.max(i - 1, 0));
@@ -232,6 +212,9 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
     return (
       <SearchResultRow
         key={result.id}
+        id={result.id}
+        role="option"
+        aria-selected={active}
         data-index={globalIdx}
         tabIndex={-1}
         active={active}
@@ -251,13 +234,19 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent hideClose className="!max-w-2xl overflow-hidden rounded-2xl border-gray-200 p-0 gap-0" onKeyDown={handleKeyDown}>
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent aria-describedby={undefined} className="!max-w-2xl overflow-hidden rounded-2xl border-gray-200 p-0 gap-0">
         <VisuallyHidden><DialogTitle>Search</DialogTitle></VisuallyHidden>
 
         <div className="border-b border-gray-100">
           <SearchField
-            ref={inputRef}
+            autoFocus
+            onKeyDown={handleKeyDown}
+            role="combobox"
+            aria-expanded={true}
+            aria-controls="command-results"
+            aria-activedescendant={results[highlightedIndex]?.id}
+            className="pr-12 sm:pr-24"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -265,13 +254,13 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
             }}
             placeholder="Search organisations, indicators, pages…"
             aria-label="Search organisations, indicators, and pages"
-            trailing={<Kbd>esc</Kbd>}
+            trailing={<Kbd className="mr-6">esc</Kbd>}
           />
         </div>
 
         {/* Results */}
-        <div ref={listRef} className="max-h-[60vh] overflow-y-auto pb-1">
-          {isLoadingAreas && query.length >= 2 ? (
+        <div id="command-results" role="listbox" aria-label="Search results" ref={listRef} className="max-h-[60vh] overflow-y-auto pb-1">
+          {(isLoadingAreas || loadingStandards || loadingOutcomes) && query.length >= 2 && !results.length ? (
             <SearchResultsSkeleton />
           ) : results.length === 0 && query.length >= 2 ? (
             <SearchEmptyState>No results for &ldquo;{query}&rdquo;</SearchEmptyState>

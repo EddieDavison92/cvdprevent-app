@@ -6,6 +6,7 @@ import { DemographicChart } from '@/components/charts/demographic-chart';
 import { BarChart } from '@/components/charts/bar-chart';
 import { ChartTableToggle, useChartTableActions, type TableColumn } from '@/components/charts';
 import type { Indicator, IndicatorRawData } from '@/lib/api/types';
+import { classifyIndicator } from '@/lib/constants/indicator-sections';
 import { DEPRIVATION_LABELS } from '@/lib/api/indicators';
 import { formatValue, formatAbsDiff } from '@/lib/utils/format';
 import {
@@ -152,9 +153,9 @@ export function DemographicsGrid({ indicator, areaData, baselineData, baselineNa
 
   // Single most notable demographic insight
   const biggestGap = useMemo(() => {
-    if (isEngland) return null;
+    if (isEngland || classifyIndicator(indicator).section.id === 'prevalence') return null;
     return findBiggestGap(visibleDemographics, baselineName, indicator.FormatDisplayName, lowerIsBetter);
-  }, [visibleDemographics, isEngland, baselineName, indicator.FormatDisplayName, lowerIsBetter]);
+  }, [visibleDemographics, isEngland, baselineName, indicator, lowerIsBetter]);
 
   if (isLoading) {
     return (
@@ -167,7 +168,7 @@ export function DemographicsGrid({ indicator, areaData, baselineData, baselineNa
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex h-[150px] items-center justify-center text-gray-400">
+              <div className="flex h-[150px] items-center justify-center text-gray-600">
                 Loading...
               </div>
             </CardContent>

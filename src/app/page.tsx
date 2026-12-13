@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { Globe, Heart, BarChart3, List, ArrowRight, Bot } from 'lucide-react';
+import { EnglandSnapshot } from '@/components/landing/england-snapshot';
+import { getEnglandSnapshot } from '@/lib/api/england-snapshot';
 import { Footer } from '@/components/layout/footer';
 import { OrganisationSearch } from '@/components/landing/organisation-search';
 import { ENGLAND_DASHBOARD_HREF } from '@/lib/constants/geography';
@@ -27,7 +29,7 @@ const EXPLORE_LINKS = [
     href: '/benchmarks',
   },
   {
-    label: 'Ask with AI',
+    label: 'Ask AI',
     description: 'Query data in ChatGPT or Claude',
     icon: Bot,
     iconClass: 'bg-nhs-blue/10 text-nhs-blue',
@@ -37,7 +39,7 @@ const EXPLORE_LINKS = [
 
 function HomepageExplainer() {
   return (
-    <section aria-labelledby="about-explorer-heading" className="mt-10 border-t border-gray-200 pt-6">
+    <section aria-labelledby="about-explorer-heading" className="mt-7 max-w-3xl">
       <h2 id="about-explorer-heading" className="sr-only">
         About this explorer
       </h2>
@@ -55,9 +57,8 @@ function ExploreLinks() {
     'group flex min-h-[4.25rem] w-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-nhs-blue/40 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-nhs-blue/50';
 
   return (
-    <nav aria-label="Explore" className="mt-12">
-      <p className="mb-3 text-[11px] font-medium uppercase tracking-wider text-gray-400">Or explore</p>
-      <ul className="grid gap-3 sm:grid-cols-2">
+    <nav aria-label="Explore" className="mt-10 border-t border-slate-200 pt-7">
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {EXPLORE_LINKS.map(({ label, description, icon: Icon, iconClass, href }) => (
           <li key={label} className="flex">
             <Link href={href} className={className}>
@@ -80,39 +81,39 @@ function ExploreLinks() {
   );
 }
 
-export default function HomePage() {
-  return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-nhs-pale-grey/30">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[420px] bg-[radial-gradient(60%_60%_at_50%_0%,rgba(0,94,184,0.14),transparent_70%)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[420px] opacity-[0.35] [background-image:linear-gradient(rgba(0,48,135,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(0,48,135,0.06)_1px,transparent_1px)] [background-size:32px_32px] [mask-image:linear-gradient(to_bottom,black,transparent)]"
-      />
+export const revalidate = 3600;
 
-      <main className="relative mx-auto w-full max-w-2xl flex-1 px-4 pb-16 pt-14 sm:pt-20">
-        <header className="mb-8 text-center">
-          <div className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-nhs-blue shadow-lg shadow-nhs-blue/25 ring-4 ring-white">
-            <Heart className="h-7 w-7 text-white" fill="currentColor" aria-hidden />
+export default async function HomePage() {
+  const snapshot = await getEnglandSnapshot();
+  return (
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-[#eaf4fc] via-[#f7fafc] to-white">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-8 sm:py-12">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 text-nhs-dark-blue">
+          <div className="flex items-center gap-2 text-base font-bold tracking-tight sm:gap-3 sm:text-xl">
+            <span className="grid size-8 place-items-center rounded-xl bg-nhs-blue text-white sm:size-10">
+              <Heart className="size-5" fill="currentColor" aria-hidden />
+            </span>
+            <span>CVD<span className="font-normal">PREVENT</span></span>
           </div>
-          <h1 className="text-4xl font-bold tracking-tight text-nhs-dark-blue">
-            CVD<span className="font-normal text-nhs-blue/80">PREVENT</span>
-          </h1>
-          <p className="mt-1.5 text-xs font-medium uppercase tracking-[0.18em] text-gray-500">
-            Unofficial data explorer
-          </p>
-          <p className="mx-auto mt-4 max-w-md text-base text-gray-600">
-            Find your organisation to explore cardiovascular disease prevention data across England.
-          </p>
+          <span className="text-xs text-slate-600 sm:border-l sm:border-slate-300 sm:pl-4 sm:text-sm">Unofficial data explorer</span>
         </header>
 
-        <OrganisationSearch />
+        <div className="mt-9 grid items-start gap-9 lg:mt-14 lg:grid-cols-[1.1fr_1fr] lg:gap-14">
+          <section className="min-w-0 lg:pt-6">
+            <h1 className="max-w-xl text-balance text-4xl font-bold tracking-tight text-nhs-dark-blue sm:text-5xl sm:leading-[1.08]">
+              Cardiovascular prevention in your area
+            </h1>
+            <p className="mt-4 max-w-lg text-pretty text-base leading-relaxed text-slate-700 sm:text-lg">
+              See where results are improving, compare progress with England and explore differences between population groups.
+            </p>
+            <h2 className="mb-2 mt-7 font-semibold text-slate-900">Find a region, ICB, sub-ICB or PCN</h2>
+            <OrganisationSearch />
+          </section>
+          <EnglandSnapshot data={snapshot} />
+        </div>
         <ExploreLinks />
         <HomepageExplainer />
       </main>
-
       <Footer />
     </div>
   );

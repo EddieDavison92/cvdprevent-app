@@ -53,7 +53,7 @@ const ENGLAND_BOUNDS = L.latLngBounds(
 function getColor(value: number | null, min: number, max: number, baselineValue: number | null, lowerIsBetter = false): string {
   if (value === null) return NHS_COLORS.midGrey;
 
-  if (baselineValue !== null && baselineValue !== 0) {
+  if (baselineValue !== null) {
     const diff = value - baselineValue;
     const maxAbsDiff = Math.max(Math.abs(min - baselineValue), Math.abs(max - baselineValue)) || 1;
     const ratio = Math.max(-1, Math.min(1, diff / maxAbsDiff));
@@ -299,14 +299,26 @@ export function ChoroplethMap({
             <span style="display:inline-block;width:14px;height:14px;background:${NHS_COLORS.midGrey};border-radius:2px"></span> No data
           </div>`
         : '';
+      if (baselineValue == null) {
+        div.innerHTML = `
+          <div style="background:white;padding:8px 10px;border-radius:6px;font-size:12px">
+            <strong>Recorded value</strong>
+            <div style="height:10px;margin:4px 0;background:linear-gradient(to right,#e8edee,#005eb8)"></div>
+            <div style="display:flex;justify-content:space-between;gap:24px">
+              <span>${escapeHtml(formatValue(min))}</span><span>${escapeHtml(formatValue(max))}</span>
+            </div>
+            ${noDataRow}
+          </div>`;
+        return div;
+      }
       div.innerHTML = `
         <div style="background:white;padding:8px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,0.15);font-size:11px;line-height:1.6">
-          <div style="font-weight:600;margin-bottom:4px">vs ${baselineName} (${baseLabel})</div>
+          <div style="font-weight:600;margin-bottom:4px">vs ${escapeHtml(baselineName)} (${escapeHtml(baseLabel)})</div>
           <div style="display:flex;align-items:center;gap:6px">
             <span style="display:inline-block;width:14px;height:14px;background:${NHS_COLORS.green};border-radius:2px"></span> Better
           </div>
           <div style="display:flex;align-items:center;gap:6px">
-            <span style="display:inline-block;width:14px;height:14px;background:#fff;border:1px solid #ccc;border-radius:2px"></span> At average
+            <span style="display:inline-block;width:14px;height:14px;background:#fff;border:1px solid #ccc;border-radius:2px"></span> Same value
           </div>
           <div style="display:flex;align-items:center;gap:6px">
             <span style="display:inline-block;width:14px;height:14px;background:${NHS_COLORS.red};border-radius:2px"></span> Worse
@@ -319,7 +331,7 @@ export function ChoroplethMap({
     legend.addTo(map);
     legendRef.current = legend;
   // geojson: a new boundary file rebuilds the map, and batching can leave mapReady unchanged
-  }, [mapReady, geojson, baselineValue, baselineName, formatValue, hasNoData]);
+  }, [mapReady, geojson, baselineValue, baselineName, formatValue, hasNoData, min, max]);
 
   if (isUnavailable) {
     return (

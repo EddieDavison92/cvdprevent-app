@@ -42,7 +42,7 @@ export function TargetCard({
         <div className="flex min-w-0 items-start gap-3">
           <span className={cn(
             'mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-            analysis.met ? 'bg-green-100 text-nhs-green' : 'bg-blue-100 text-nhs-blue',
+            analysis.met ? 'bg-green-100 text-emerald-800' : 'bg-blue-100 text-nhs-blue',
           )}>
             {analysis.met ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : <Target className="h-4 w-4" aria-hidden />}
           </span>
@@ -52,7 +52,7 @@ export function TargetCard({
             </p>
             <p className="mt-0.5 text-xs text-gray-600">
               {targetLabel || 'API-defined target'}: <strong>{formatValue(targetValue, formatDisplayName)}</strong>
-              <span className="text-gray-400"> · current {formatValue(currentValue, formatDisplayName)}</span>
+              <span className="text-gray-600"> · current {formatValue(currentValue, formatDisplayName)}</span>
             </p>
           </div>
         </div>

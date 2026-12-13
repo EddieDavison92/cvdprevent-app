@@ -100,6 +100,7 @@ export function IndicatorNav({
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label="Show previous indicators"
               onClick={() => scroll('left')}
               className="shrink-0"
             >
@@ -122,6 +123,7 @@ export function IndicatorNav({
                   <TooltipTrigger asChild>
                     <Link
                       href={href}
+                      aria-current={isActive ? 'page' : undefined}
                       scroll={false}
                       data-indicator-id={indicator.IndicatorID}
                       onClick={(event) => {
@@ -172,6 +174,7 @@ export function IndicatorNav({
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label="Show next indicators"
               onClick={() => scroll('right')}
               className="shrink-0"
             >

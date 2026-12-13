@@ -125,7 +125,8 @@ export function SectionView({
   }, [section.indicatorCodes, indicators, baselineMap, isEngland, isRecordedPrevalence]);
 
   const filteredIndicators = useMemo(() => {
-    if (!showBelowOnly || isRecordedPrevalence) return sectionIndicators;
+    if (!showBelowOnly) return sectionIndicators;
+    if (isRecordedPrevalence) return [];
     return sectionIndicators.filter(row => {
       if (row.gap === null) return false;
       return row.lowerIsBetter ? row.gap > COMPARISON_TOLERANCE : row.gap < -COMPARISON_TOLERANCE;
@@ -188,9 +189,9 @@ export function SectionView({
             <Skeleton className="h-5 w-28" />
           ) : summary && (
             <p className="shrink-0 whitespace-nowrap text-xs tabular-nums text-gray-500">
-              <span className={cn('font-semibold', isRecordedPrevalence ? 'text-slate-600' : summary.bad > 0 ? 'text-nhs-red' : 'text-gray-700')}>{summary.bad}</span> {summary.badLabel}
+              <span className={cn('font-semibold', isRecordedPrevalence ? 'text-slate-600' : summary.bad > 0 ? 'text-red-700' : 'text-gray-700')}>{summary.bad}</span> {summary.badLabel}
               <span className="mx-1.5 text-gray-300">·</span>
-              <span className={cn('font-semibold', isRecordedPrevalence ? 'text-slate-600' : 'text-nhs-green')}>{summary.good}</span> {summary.goodLabel}
+              <span className={cn('font-semibold', isRecordedPrevalence ? 'text-slate-600' : 'text-emerald-800')}>{summary.good}</span> {summary.goodLabel}
             </p>
           )}
         </div>
@@ -241,14 +242,14 @@ export function SectionView({
                 <p className="text-sm tabular-nums sm:text-right">
                   <span className="font-semibold text-gray-900">{value !== null ? formatValue(value, fmt) : '—'}</span>
                   {!isEngland && baselineValue !== null && (
-                    <span className="text-gray-400"> vs {formatValue(baselineValue, fmt)}</span>
+                    <span className="text-gray-600"> vs {formatValue(baselineValue, fmt)}</span>
                   )}
                 </p>
 
                 {isEngland ? (
                   <span className={cn(
                     'text-xs font-medium tabular-nums sm:text-right',
-                    trendDirection === 'flat' || trend === null ? 'text-gray-500' : trendGood ? 'text-nhs-green' : 'text-nhs-red',
+                    trendDirection === 'flat' || trend === null ? 'text-gray-500' : trendGood ? 'text-emerald-800' : 'text-red-700',
                   )}>
                     {trend === null ? '—' : trendDirection === 'flat' ? 'Stable' : formatDiff(trend, fmt)}
                   </span>
@@ -257,8 +258,8 @@ export function SectionView({
                 ) : gap !== null ? (
                   <span className={cn(
                     'text-xs font-medium tabular-nums sm:text-right',
-                    gapDirection === 'ahead' && (isRecordedPrevalence ? 'text-slate-600' : 'text-nhs-green'),
-                    gapDirection === 'behind' && (isRecordedPrevalence ? 'text-slate-600' : 'text-nhs-red'),
+                    gapDirection === 'ahead' && (isRecordedPrevalence ? 'text-slate-600' : 'text-emerald-800'),
+                    gapDirection === 'behind' && (isRecordedPrevalence ? 'text-slate-600' : 'text-red-700'),
                     gapDirection === 'at' && 'text-gray-500',
                   )}>
                     {gapLabel}
@@ -270,8 +271,8 @@ export function SectionView({
                     'h-4 w-4 justify-self-end',
                     trend === null ? 'text-gray-200'
                       : isRecordedPrevalence ? 'text-slate-500'
-                        : trendDirection === 'flat' ? 'text-gray-400'
-                          : trendGood ? 'text-nhs-green' : 'text-nhs-red',
+                        : trendDirection === 'flat' ? 'text-gray-600'
+                          : trendGood ? 'text-emerald-800' : 'text-red-700',
                   )}
                   aria-label={trendLabel}
                   role="img"

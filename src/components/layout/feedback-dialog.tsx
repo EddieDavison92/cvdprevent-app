@@ -78,7 +78,7 @@ export function FeedbackDialog({ triggerClassName }: { triggerClassName?: string
         {submitState === 'sent' ? (
           <div className="p-6 text-center sm:p-7">
             <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-green-50">
-              <CheckCircle2 className="h-6 w-6 text-nhs-green" aria-hidden="true" />
+              <CheckCircle2 className="h-6 w-6 text-emerald-800" aria-hidden="true" />
             </div>
             <DialogTitle>Feedback sent</DialogTitle>
             <DialogDescription className="mt-2">
@@ -125,11 +125,11 @@ export function FeedbackDialog({ triggerClassName }: { triggerClassName?: string
                   placeholder="What happened, or what would make the explorer more useful?"
                   className="w-full resize-y rounded-md border border-input bg-white px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 />
-                <p className="text-right text-[11px] tabular-nums text-gray-400">{message.length}/3000</p>
+                <p className="text-right text-[11px] tabular-nums text-gray-600">{message.length}/3000</p>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="feedback-email">Your email <span className="font-normal text-gray-400">(optional)</span></Label>
+                <Label htmlFor="feedback-email">Your email <span className="font-normal text-gray-600">(optional)</span></Label>
                 <Input
                   id="feedback-email"
                   type="email"

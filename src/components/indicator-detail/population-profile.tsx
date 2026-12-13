@@ -346,7 +346,7 @@ export function PopulationProfile({
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex h-[150px] items-center justify-center text-gray-400">
+              <div className="flex h-[150px] items-center justify-center text-gray-600">
                 Loading...
               </div>
             </CardContent>

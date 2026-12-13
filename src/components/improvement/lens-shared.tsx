@@ -37,7 +37,7 @@ export function IndicatorName({ row, extra }: { row: LensRow; extra?: ReactNode 
   return (
     <div className="min-w-0">
       <p className="text-pretty text-sm text-gray-800 group-hover:text-nhs-blue sm:truncate" title={name}>{name}</p>
-      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-400">
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-600">
         <span className="font-mono">{row.indicator.IndicatorCode}</span>
         <span className="inline-flex items-center gap-1">
           <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: row.section.color }} aria-hidden />
@@ -53,7 +53,7 @@ export function LensHeader({ title, description, children }: { title: string; de
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-5">
       <div className="min-w-0 max-w-3xl">
-        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
         <p className="mt-0.5 text-xs text-gray-500">{description}</p>
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -79,5 +79,5 @@ export function EmptyLens({ title, children }: { title?: string; children: React
 }
 
 export function MobileLabel({ children }: { children: ReactNode }) {
-  return <span className="text-xs text-gray-400 lg:hidden">{children}</span>;
+  return <span className="text-xs text-gray-600 lg:hidden">{children}</span>;
 }
