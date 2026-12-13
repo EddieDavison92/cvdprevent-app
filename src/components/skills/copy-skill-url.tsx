@@ -12,8 +12,12 @@ interface CopySkillUrlProps {
 
 async function writeToClipboard(text: string) {
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Embedded browsers may only allow copying a selection.
+    }
   }
 
   const textArea = document.createElement('textarea');
@@ -21,24 +25,29 @@ async function writeToClipboard(text: string) {
   textArea.style.position = 'fixed';
   textArea.style.opacity = '0';
   document.body.appendChild(textArea);
-  textArea.select();
-  document.execCommand('copy');
-  textArea.remove();
+  try {
+    textArea.select();
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textArea.remove();
+  }
 }
 
 export function CopySkillUrl({ text, label, variant = 'default' }: CopySkillUrlProps) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const copy = async () => {
-    await writeToClipboard(text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    const copied = await writeToClipboard(text);
+    setStatus(copied ? 'copied' : 'failed');
+    if (copied) window.setTimeout(() => setStatus('idle'), 2000);
   };
 
   return (
     <Button type="button" onClick={copy} variant={variant} className="w-full sm:w-auto">
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      <span aria-live="polite">{copied ? 'Copied' : label}</span>
+      {status === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      <span aria-live="polite">{status === 'copied' ? 'Copied' : status === 'failed' ? 'Select and copy the text' : label}</span>
     </Button>
   );
 }

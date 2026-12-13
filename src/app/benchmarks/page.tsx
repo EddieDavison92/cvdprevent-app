@@ -249,7 +249,7 @@ export default function BenchmarksPage() {
     ? scores.get(code)?.value : matrix.get(code)?.get(Number(activeColumn));
 
   // Search affects visibility only. Scores always refer to the full peer group.
-  const visible = filteredAreas.filter(area => [area.AreaName, area.AreaCode].some(
+  const visible = filteredAreas.filter(area => [area.AreaName, area.AreaCode, area.AreaOdsCode ?? ''].some(
     value => value.toLowerCase().includes(query.trim().toLowerCase()),
   )).sort((a, b) => {
     const order = direction === 'asc' ? 1 : -1;
@@ -427,7 +427,7 @@ export default function BenchmarksPage() {
                     {displayed.filter(area => area !== pinned).map(renderRow)}
                   </tbody>
                 </table>
-                {!visible.length && <p className="p-6 text-sm text-slate-600">No matching areas. Clear the search to see the full list.</p>}
+                {!visible.length && <p className="p-6 text-sm text-slate-600">{pinned ? 'No other areas match. Your pinned area is still shown.' : 'No matching areas.'} <button type="button" className="font-medium text-nhs-blue hover:underline" onClick={() => setQuery('')}>Clear search</button></p>}
               </div>
             </section>
           )}

@@ -154,7 +154,7 @@ export function PeriodReview({ indicators, area, period, comparison }: PeriodRev
             ))}
           </div>
           <button type="button" disabled={!rows.length} className="flex items-center gap-1 text-sm font-medium text-nhs-blue hover:underline disabled:opacity-40"
-            onClick={() => exportReview(rows, area, window, comparison?.name)} aria-label="Download all matched results as CSV">
+            onClick={() => exportReview(rows, area, window, comparison?.name)} aria-label="All results as CSV">
             <Download aria-hidden className="size-4" /> All results
           </button>
         </div>

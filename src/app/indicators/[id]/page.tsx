@@ -4,10 +4,12 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Calendar, ChartNoAxesColumnIncreasing } from 'lucide-react';
+import { ApiUnavailable } from '@/components/api-status-banner';
 import { Header } from '@/components/layout/header';
+import { IndicatorUnavailable } from '@/components/indicator-detail/indicator-unavailable';
 import { Footer } from '@/components/layout/footer';
 import { BarChart } from '@/components/charts/bar-chart';
-import { LineChart } from '@/components/charts/line-chart';
+import { TrendSection } from '@/components/indicator-detail/trend-section';
 import { ChartTableToggle, useChartTableActions, type TableColumn } from '@/components/charts';
 import { DemographicsGrid } from '@/components/indicator-detail/demographics-grid';
 import { PopulationProfile } from '@/components/indicator-detail/population-profile';
@@ -25,7 +27,7 @@ import { useAreas } from '@/lib/hooks/use-areas';
 import { SYSTEM_LEVELS, type IndicatorRawData, type IndicatorWithData } from '@/lib/api/types';
 import { SYSTEM_LEVEL_NAMES, getParentLevel } from '@/lib/constants/geography';
 import { findSectionForIndicator, isLowerBetterIndicator } from '@/lib/constants/indicator-sections';
-import { formatValue, formatTimePeriod } from '@/lib/utils/format';
+import { formatAbsDiff, formatValue, formatTimePeriod } from '@/lib/utils/format';
 import { NHS_COLORS } from '@/lib/constants/colors';
 import { cn } from '@/lib/utils';
 import type { Area } from '@/lib/api/types';
@@ -84,20 +86,19 @@ function IndicatorLoadingState() {
   );
 }
 
-function SelectedAreaCard({ area, value, rank, lowerIsBetter, formatFn }: {
+function SelectedAreaCard({ area, value, rank, descriptive, formatFn }: {
   area: Area;
   value: number;
   rank: { position: number; total: number } | null;
-  lowerIsBetter: boolean;
+  descriptive: boolean;
   formatFn: (v: number) => string;
 }) {
-  // Chart sorts highest value first. For lowerIsBetter, high rank = worst.
   let performance: 'top' | 'bottom' | 'mid' = 'mid';
-  if (rank) {
+  if (rank && !descriptive && rank.total >= 4) {
     const inTopQuartile = rank.position <= Math.ceil(rank.total * 0.25);
     const inBottomQuartile = rank.position > Math.ceil(rank.total * 0.75);
-    if (inTopQuartile) performance = lowerIsBetter ? 'bottom' : 'top';
-    else if (inBottomQuartile) performance = lowerIsBetter ? 'top' : 'bottom';
+    if (inTopQuartile) performance = 'top';
+    else if (inBottomQuartile) performance = 'bottom';
   }
 
   const style = performance === 'top'
@@ -107,13 +108,13 @@ function SelectedAreaCard({ area, value, rank, lowerIsBetter, formatFn }: {
     : { card: 'bg-gray-50', value: 'text-nhs-blue', rank: 'text-gray-500', label: null };
 
   return (
-    <Card className={style.card}>
+    <Card className={cn('py-0', style.card)}>
       <CardContent className="p-3">
         <div className="text-xs text-gray-500 mb-0.5">{cleanAreaName(area.AreaName)}</div>
         <div className={cn('text-xl font-bold', style.value)}>{formatFn(value)}</div>
         {rank && (
           <div className={cn('text-xs font-medium mt-0.5', style.rank)}>
-            {style.label ? `${style.label} · ` : ''}Rank {rank.position} of {rank.total}
+            {style.label ? `${style.label} · ` : ''}Rank {rank.position} of {rank.total}{descriptive ? ' by recorded rate' : ''}
           </div>
         )}
       </CardContent>
@@ -148,7 +149,7 @@ function convertToRawData(
 export default function IndicatorExplorePage() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const indicatorId = parseInt(params.id as string, 10);
+  const indicatorId = Number(params.id);
 
   // Initialise from URL params (passed from benchmarks/other pages)
   const initialLevel = searchParams.get('level');
@@ -156,10 +157,10 @@ export default function IndicatorExplorePage() {
   const initialArea = searchParams.get('area');
 
   const [levelId, setLevelId] = useState<number>(
-    initialLevel ? parseInt(initialLevel, 10) : SYSTEM_LEVELS.ICB,
+    LEVEL_OPTIONS.find(option => option.id === Number(initialLevel))?.id ?? SYSTEM_LEVELS.ICB,
   );
   const [scopeParentId, setScopeParentId] = useState<number | undefined>(
-    initialParent ? parseInt(initialParent, 10) : undefined,
+    Number.isSafeInteger(Number(initialParent)) && Number(initialParent) > 0 ? Number(initialParent) : undefined,
   );
   const [selectedAreaCode, setSelectedAreaCode] = useState<string | undefined>(
     initialArea ?? undefined,
@@ -180,12 +181,12 @@ export default function IndicatorExplorePage() {
   }, [levelId, scopeParentId, selectedAreaCode]);
 
   // --- Time periods ---
-  const { data: stdPeriod, isPending: isPendingStdPeriod } = useLatestTimePeriod('standard');
+  const { data: stdPeriod, isPending: isPendingStdPeriod, isError: periodError } = useLatestTimePeriod('standard');
   const { data: outPeriod, isPending: isPendingOutPeriod } = useLatestTimePeriod('outcome');
 
   // --- England data (all indicators, one call per period type) ---
-  const { data: engStdInds, isPending: isPendingEngStd } = useAreaIndicators(stdPeriod?.TimePeriodID, 1);
-  const { data: engOutInds, isPending: isPendingEngOut } = useAreaIndicators(outPeriod?.TimePeriodID, 1);
+  const { data: engStdInds, isPending: isPendingEngStd, isError: standardError } = useAreaIndicators(stdPeriod?.TimePeriodID, 1);
+  const { data: engOutInds, isPending: isPendingEngOut, isError: outcomeError } = useAreaIndicators(outPeriod?.TimePeriodID, 1);
 
   const allEnglandInds = useMemo(
     () => [...(engStdInds ?? []), ...(engOutInds ?? [])],
@@ -205,6 +206,7 @@ export default function IndicatorExplorePage() {
   const isOutcome = indicator ? isOutcomeIndicator(indicator) : false;
   const periodId = isOutcome ? outPeriod?.TimePeriodID : stdPeriod?.TimePeriodID;
   const section = indicator ? findSectionForIndicator(indicator.IndicatorCode, indicator) : undefined;
+  const descriptive = section?.id === 'prevalence';
   const lowerIsBetter = indicator ? isLowerBetterIndicator(indicator.IndicatorCode, indicator) : false;
 
   const formatFn = useCallback(
@@ -259,13 +261,14 @@ export default function IndicatorExplorePage() {
   }, [allEnglandInds]);
 
   // --- Area-level data ---
-  const { data: areaLevelData, isLoading: isLoadingAreaData } = useIndicatorData(
-    indicatorId, periodId, levelId,
+  const isPcn = levelId === SYSTEM_LEVELS.PCN;
+  const requiresScoping = isPcn && !scopeParentId;
+  const { data: areaLevelData, isLoading: isLoadingAreaData, isError: resultsError } = useIndicatorData(
+    indicator && !requiresScoping ? indicatorId : undefined, periodId, levelId,
   );
-  const { data: areas } = useAreas(periodId, levelId);
+  const { data: areas, isError: areasError } = useAreas(periodId, levelId);
 
   // Scope: PCN → ICB (matching benchmarks page), others → natural parent
-  const isPcn = levelId === SYSTEM_LEVELS.PCN;
   const scopeLevelId = isPcn
     ? SYSTEM_LEVELS.ICB
     : levelId === SYSTEM_LEVELS.REGION ? null : getParentLevel(levelId);
@@ -277,7 +280,7 @@ export default function IndicatorExplorePage() {
 
   // Scope parent data for benchmark line
   const { data: scopeLevelData } = useIndicatorData(
-    indicatorId, periodId, scopeLevelId ?? undefined,
+    indicator && scopeParentId ? indicatorId : undefined, periodId, scopeLevelId ?? undefined,
   );
 
   // Filter areas by scope
@@ -339,8 +342,8 @@ export default function IndicatorExplorePage() {
         };
       })
       .filter(d => d.value !== null)
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-  }, [areaLevelData, filteredAreas, selectedAreaCode]);
+      .sort((a, b) => ((b.value ?? 0) - (a.value ?? 0)) * (lowerIsBetter ? -1 : 1));
+  }, [areaLevelData, filteredAreas, selectedAreaCode, lowerIsBetter]);
 
   // Summary stats
   const stats = useMemo(() => {
@@ -427,7 +430,8 @@ export default function IndicatorExplorePage() {
 
   const selectedRank = useMemo(() => {
     if (!selectedAreaCode) return null;
-    const idx = chartData.findIndex(d => d.isHighlighted);
+    const selected = chartData.find(d => d.isHighlighted);
+    const idx = chartData.findIndex(d => d.value === selected?.value);
     return idx >= 0 ? { position: idx + 1, total: chartData.length } : null;
   }, [chartData, selectedAreaCode]);
 
@@ -443,26 +447,6 @@ export default function IndicatorExplorePage() {
       .map(p => ({ period: formatTimePeriod(p.TimePeriodName), value: p.Value }))
       ?? [];
   }, [selectedAreaInds, indicatorId]);
-
-  // Trend series (England always + selected area when available)
-  const trendSeries = useMemo(() => {
-    const series = [];
-    if (englandTrend.length > 0) {
-      series.push({
-        name: 'England',
-        data: englandTrend.map(d => ({ x: d.period, y: d.value })),
-        color: NHS_COLORS.darkGrey,
-      });
-    }
-    if (selectedArea && selectedAreaTrend.length > 0) {
-      series.push({
-        name: cleanAreaName(selectedArea.AreaName),
-        data: selectedAreaTrend.map(d => ({ x: d.period, y: d.value })),
-        color: NHS_COLORS.blue,
-      });
-    }
-    return series;
-  }, [englandTrend, selectedAreaTrend, selectedArea]);
 
   // Area demographics — show selected area vs England, or England alone
   const { areaDemo, englandDemo } = useMemo(() => {
@@ -488,7 +472,6 @@ export default function IndicatorExplorePage() {
   }) : null, [indicator]);
 
   const scopeLevelName = scopeLevelId ? SYSTEM_LEVEL_NAMES[scopeLevelId] : '';
-  const requiresScoping = isPcn && !scopeParentId;
 
   // --- Loading / not found ---
   if (isResolvingIndicator && !indicator) {
@@ -496,20 +479,7 @@ export default function IndicatorExplorePage() {
   }
 
   if (!indicator) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        <Header />
-        <main className="flex-1 bg-nhs-pale-grey/30 p-4 sm:p-6">
-          <div className="mx-auto max-w-6xl text-center py-20">
-            <h1 className="text-xl font-bold text-gray-900 mb-2">Indicator not found</h1>
-            <p className="text-gray-500 mb-4">This indicator may not be available for the current time period.</p>
-            <Link href="/indicators">
-              <Button>Back to Indicators</Button>
-            </Link>
-          </div>
-        </main>
-      </div>
-    );
+    return <IndicatorUnavailable failed={periodError || standardError || outcomeError} />;
   }
 
   return (
@@ -519,12 +489,9 @@ export default function IndicatorExplorePage() {
       <main className="flex-1 bg-nhs-pale-grey/30 p-4 sm:p-6">
         <div className="mx-auto max-w-6xl">
           {/* Back link */}
-          <Link href="/indicators">
-            <Button variant="ghost" size="sm" className="mb-4">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Indicators
-            </Button>
-          </Link>
+          <Button variant="ghost" size="sm" className="mb-4" asChild>
+            <Link href="/indicators"><ArrowLeft className="mr-2 size-4" />Indicators</Link>
+          </Button>
 
           {/* Indicator header */}
           <div className="mb-4">
@@ -538,7 +505,7 @@ export default function IndicatorExplorePage() {
                   {section.name}
                 </Badge>
               )}
-              {section && <PolarityBadge lowerIsBetter={lowerIsBetter} />}
+              {section && <PolarityBadge lowerIsBetter={lowerIsBetter} recordedPrevalence={descriptive} />}
             </div>
             <p className="text-sm text-gray-600 max-w-3xl">{indicator.IndicatorName}</p>
             {(isOutcome ? outPeriod : stdPeriod) && (
@@ -594,7 +561,7 @@ export default function IndicatorExplorePage() {
                 </SelectTrigger>
                 <SelectContent>
                   {!isPcn && <SelectItem value="all">All {scopeLevelName}s</SelectItem>}
-                  {scopeAreas.sort((a, b) => a.AreaName.localeCompare(b.AreaName)).map(area => (
+                  {[...scopeAreas].sort((a, b) => a.AreaName.localeCompare(b.AreaName)).map(area => (
                     <SelectItem key={area.AreaID} value={area.AreaID.toString()}>
                       {cleanAreaName(area.AreaName)}
                     </SelectItem>
@@ -628,19 +595,19 @@ export default function IndicatorExplorePage() {
           {/* Summary stats */}
           {stats && englandValue != null && (
             <div className="mb-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Card>
+              <Card className="py-0">
                 <CardContent className="p-3">
                   <div className="text-xs text-gray-500 mb-0.5">England</div>
                   <div className="text-xl font-bold text-nhs-blue">{formatFn(englandValue)}</div>
                 </CardContent>
               </Card>
-              <Card>
+              <Card className="py-0">
                 <CardContent className="p-3">
                   <div className="text-xs text-gray-500 mb-0.5">{levelName}s with data</div>
                   <div className="text-xl font-bold text-gray-900">{stats.count}</div>
                 </CardContent>
               </Card>
-              <Card>
+              <Card className="py-0">
                 <CardContent className="p-3">
                   <div className="text-xs text-gray-500 mb-0.5">Range</div>
                   <div className="text-lg font-bold text-gray-900">
@@ -653,14 +620,14 @@ export default function IndicatorExplorePage() {
                   area={selectedArea}
                   value={selectedAreaValue}
                   rank={selectedRank}
-                  lowerIsBetter={lowerIsBetter}
+                  descriptive={descriptive}
                   formatFn={formatFn}
                 />
               ) : (
-                <Card>
+                <Card className="py-0">
                   <CardContent className="p-3">
                     <div className="text-xs text-gray-500 mb-0.5">Spread</div>
-                    <div className="text-xl font-bold text-gray-900">{formatFn(stats.range)}</div>
+                    <div className="text-xl font-bold text-gray-900">{formatAbsDiff(stats.range, indicator.FormatDisplayName)}</div>
                   </CardContent>
                 </Card>
               )}
@@ -670,7 +637,7 @@ export default function IndicatorExplorePage() {
           {/* Main ranking chart */}
           <Card className="mb-6 gap-2 py-4">
             <CardHeader className="gap-1">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-lg">
                   {scopeParent
                     ? `${levelName}s in ${cleanAreaName(scopeParent.AreaName)}`
@@ -686,15 +653,17 @@ export default function IndicatorExplorePage() {
             </CardHeader>
             <CardContent>
               {requiresScoping ? (
-                <div className="flex h-[200px] items-center justify-center text-gray-400">
+                <div className="flex h-[200px] items-center justify-center text-gray-600">
                   Select an {scopeLevelName} above to view {levelName}s
                 </div>
               ) : isLoadingAreaData ? (
-                <div className="flex h-[300px] items-center justify-center text-gray-400">
+                <div className="flex h-[300px] items-center justify-center text-gray-600">
                   Loading...
                 </div>
+              ) : resultsError || areasError ? (
+                <ApiUnavailable />
               ) : chartData.length === 0 ? (
-                <div className="flex h-[200px] items-center justify-center text-gray-400">
+                <div className="flex h-[200px] items-center justify-center text-gray-600">
                   No data available at {levelName} level
                 </div>
               ) : (
@@ -716,27 +685,19 @@ export default function IndicatorExplorePage() {
             </CardContent>
           </Card>
 
-          {/* Trend (England always, + selected area) */}
-          {trendSeries.length > 0 && (
-            <Card className="mb-6 gap-2 py-4">
-              <CardHeader className="gap-1">
-                <CardTitle className="text-lg">Trend Over Time</CardTitle>
-                <CardDescription>
-                  {selectedArea
-                    ? `${cleanAreaName(selectedArea.AreaName)} vs England`
-                    : 'England average'}
-                  {isLoadingSelectedArea && selectedArea ? ' • Loading area trend...' : ''}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <LineChart
-                  series={trendSeries}
-                  yAxisLabel={indicator.AxisCharacter}
-                  formatValue={formatFn}
-                  height={300}
-                />
-              </CardContent>
-            </Card>
+          {indicatorForComponents && (
+            <div className="mb-6">
+              <TrendSection
+                indicator={indicatorForComponents}
+                areaName={selectedArea ? cleanAreaName(selectedArea.AreaName) : 'England'}
+                areaCode={selectedArea?.AreaCode ?? 'E92000001'}
+                timePeriod={periodLabel}
+                isEngland={!selectedArea}
+                areaTrendData={selectedArea ? selectedAreaTrend : englandTrend}
+                baselineTrendData={selectedArea ? englandTrend : []}
+                isLoading={isLoadingSelectedArea}
+              />
+            </div>
           )}
 
           {/* Demographics */}

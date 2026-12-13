@@ -142,9 +142,12 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
     for (const row of rows) {
       const items = (data.byMetric.get(row.metricId) ?? []).filter((item) => item.Value !== null);
       if (items.length < 2) continue;
-      const ranked = [...items]
-        .sort((a, b) => (row.lowerIsBetter ? a.Value! - b.Value! : b.Value! - a.Value!))
-        .map((item, index) => ({ ...item, rank: index + 1 }));
+      const sorted = [...items].sort((a, b) => row.lowerIsBetter ? a.Value! - b.Value! : b.Value! - a.Value!);
+      let rank = 1;
+      const ranked = sorted.map((item, index) => {
+        if (item.Value !== sorted[index - 1]?.Value) rank = index + 1;
+        return { ...item, rank };
+      });
       const values = items.map((item) => item.Value!);
       const min = Math.min(...values);
       const max = Math.max(...values);
@@ -185,12 +188,12 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
     <>
       <LensHeader
         title={`Every ${resolvedLevel} in ${areaName}, on each indicator`}
-        description={<>Tap a dot for the name; tap again to keep it highlighted on every row. Right is always better. Widest spread first; open a row for the full ranking. {loading && <span className="inline-flex items-center gap-1 text-gray-400"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Loading {data.loaded} of {data.total}</span>}</>}
+        description={<>Tap a dot for the name. Tap again to highlight it on every row. Further right is better for care measures and means higher recording for prevalence. Open a row for the full ranking. {loading && <span className="inline-flex items-center gap-1 text-gray-600"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Loading {data.loaded} of {data.total}</span>}</>}
       >
         {canDescend && childLevel && (
           <Select value={depth} onValueChange={(value) => { setDepthChoice(value as WithinDepth); setOpenId(null); setPinnedAreaId(null); }}>
             <SelectTrigger className="h-9 w-full min-w-0 gap-2 bg-white text-xs sm:h-8 sm:w-auto sm:min-w-40" aria-label="Level">
-              <span className="text-gray-400">Level</span>
+              <span className="text-gray-600">Level</span>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -201,7 +204,7 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
         )}
         <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
           <SelectTrigger className="h-9 w-full min-w-0 gap-2 bg-white text-xs sm:h-8 sm:w-auto sm:min-w-36" aria-label="Sort">
-            <span className="text-gray-400">Sort</span>
+            <span className="text-gray-600">Sort</span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -227,7 +230,7 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
         {showPeerMedian && (
           <span className="inline-flex items-center gap-1.5"><span className="h-3.5 w-0.5 border-l-2 border-dashed border-gray-400" aria-hidden />Median of {peersLabel} in England</span>
         )}
-        <span className="ml-auto">worse ← → better</span>
+        <span className="ml-auto">Care measures · worse ← → better</span>
       </div>
       <ColumnHeadings columns={COLUMNS} labels={['Indicator', `${resolvedLevel} results`, 'Range', '']} />
 
@@ -283,7 +286,7 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
                     <MobileLabel>Range</MobileLabel>
                     <span>
                       <span className="block text-sm font-semibold tabular-nums text-gray-900">{formatValue(strip.min, fmt)} – {formatValue(strip.max, fmt)}</span>
-                      <span className="block text-[10px] tabular-nums text-gray-400">{strip.ranked.length} {plural(levelName)} · {areaName} {formatValue(row.value, fmt)}</span>
+                      <span className="block text-[11px] tabular-nums text-gray-600">{strip.ranked.length} {plural(levelName)} · {areaName} {formatValue(row.value, fmt)}</span>
                     </span>
                   </button>
                   <button
@@ -312,18 +315,18 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
                             item.AreaID === highlightedAreaId && 'bg-blue-50',
                           )}
                         >
-                          <span className="font-mono text-[11px] text-gray-400">{item.rank}</span>
+                          <span className="font-mono text-[11px] text-gray-600">{item.rank}</span>
                           <Link href={buildUrl('/dashboard', new URLSearchParams({ area: String(item.AreaID) }))} className="min-w-0 truncate text-gray-800 hover:text-nhs-blue hover:underline" title={item.AreaName}>
                             {cleanAreaName(item.AreaName)}
                           </Link>
                           <span className="hidden h-2 overflow-hidden rounded-sm bg-gray-100 sm:block">
                             <span
-                              className={cn('block h-full rounded-sm', item.rank > strip.ranked.length * 0.8 ? 'bg-amber-500' : 'bg-nhs-blue/60')}
+                              className={cn('block h-full rounded-sm', !row.isRecordedPrevalence && item.rank > strip.ranked.length * 0.8 ? 'bg-amber-500' : 'bg-nhs-blue/60')}
                               style={{ width: `${Math.max(2, ((item.Value! - strip.min) / span) * 100)}%` }}
                             />
                           </span>
                           <b className="text-right tabular-nums">{formatValue(item.Value, fmt)}</b>
-                          <span className="hidden text-[11px] tabular-nums text-gray-400 sm:inline">{item.Denominator ? `${formatNumber(item.Denominator)} eligible` : ''}</span>
+                          <span className="hidden text-[11px] tabular-nums text-gray-600 sm:inline">{item.Denominator ? `${formatNumber(item.Denominator)} eligible` : ''}</span>
                         </li>
                       ))}
                     </ol>
@@ -342,7 +345,7 @@ export function WithinAreaLens({ rows, areaId, areaName, timePeriodId, active, d
         <div
           role="tooltip"
           className="pointer-events-none fixed z-50 max-w-xs rounded-md border border-gray-200 bg-white px-3 py-2 text-xs shadow-lg"
-          style={{ left: hover.x + 14, top: hover.y + 14 }}
+          style={{ left: Math.max(8, Math.min(hover.x + 14, window.innerWidth - 328)), top: Math.max(8, Math.min(hover.y + 14, window.innerHeight - 152)) }}
         >
           <p className="font-semibold text-gray-900">{hover.name}</p>
           <p className="text-gray-600">{hover.indicator}</p>

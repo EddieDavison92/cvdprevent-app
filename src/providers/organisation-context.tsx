@@ -1,7 +1,7 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import { createContext, Suspense, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Area } from '@/lib/api/types';
 import { fetchApi } from '@/lib/api/client';
@@ -46,6 +46,7 @@ interface OrganisationContextValue {
   clearOrganisation: () => void;
   isEngland: boolean;
   isLoading: boolean;
+  requestedAreaId: number | null | undefined;
   // Baseline comparison
   baseline: Area;
   setBaseline: (area: Area) => void;
@@ -122,11 +123,15 @@ function ownsAreaParam(path: string): boolean {
   return path === '/' || path.startsWith('/dashboard');
 }
 
-function readAreaIdFromLocation(): number | null {
-  if (typeof window === 'undefined' || !ownsAreaParam(window.location.pathname)) return null;
-  const area = new URLSearchParams(window.location.search).get('area');
-  const parsed = area ? parseInt(area, 10) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
+// Isolate useSearchParams so the homepage can still be pre-rendered.
+function AreaParamObserver({ onChange }: { onChange: (id: number | null) => void }) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const id = ownsAreaParam(pathname) ? Number(params.get('area')) : 0;
+  useEffect(() => {
+    onChange(Number.isSafeInteger(id) && id > 0 ? id : null);
+  }, [id, onChange]);
+  return null;
 }
 
 export function OrganisationProvider({ children }: { children: ReactNode }) {
@@ -141,8 +146,8 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
   const [organisation, setOrganisationState] = useState<Area | null>(null);
   const [levelId, setLevelId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [urlAreaId, setUrlAreaId] = useState<number | null>(null);
-  const [hasCheckedUrl, setHasCheckedUrl] = useState(false);
+  const [urlAreaId, setUrlAreaId] = useState<number | null>();
+  const hasCheckedUrl = urlAreaId !== undefined;
   // Lazy read is hydration-safe: baseline-dependent UI only renders once the
   // organisation has loaded, which happens after mount
   const [baseline, setBaselineState] = useState<Area>(() => {
@@ -171,7 +176,7 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
   // Sticky across refetches: isError clears while a retry is in flight
   const hasPeriodFailed = periodErrorCount > 0;
   const latestTimePeriodId = latestPeriod?.TimePeriodID;
-  const hasUrlArea = urlAreaId !== null;
+  const hasUrlArea = urlAreaId != null;
 
   const { data: urlArea, isLoading: isLoadingUrlArea } = useQuery({
     queryKey: ['areaDetails', urlAreaId, latestTimePeriodId],
@@ -180,15 +185,7 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
     staleTime: Infinity,
   });
 
-  // Read the area query after mount so useSearchParams does not force the
-  // whole tree (including the homepage explainer) into a client-only fallback.
-  // Initialize from URL param or localStorage post-mount: localStorage is
-  // browser-only and a lazy initializer would mismatch the server HTML.
-  /* eslint-disable react-hooks/set-state-in-effect -- SSR-safe hydration effects, see above */
-  useEffect(() => {
-    setUrlAreaId(readAreaIdFromLocation());
-    setHasCheckedUrl(true);
-  }, [pathname]);
+  /* eslint-disable react-hooks/set-state-in-effect -- restore the URL or saved area after hydration */
 
   useEffect(() => {
     if (!hasCheckedUrl) return;
@@ -211,16 +208,19 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
       }
       setIsLoading(false);
     } else if (hasUrlArea && !isLoadingUrlArea && !urlArea && !!latestTimePeriodId) {
+      setOrganisationState(null);
+      setLevelId(null);
       setIsLoading(false);
     } else if (hasUrlArea && !latestTimePeriodId && hasPeriodFailed && !isFetchingPeriod) {
-      // Periods failed and no retry is running: the area can't be resolved, so let pages show their error state
+      setOrganisationState(null);
+      setLevelId(null);
       setIsLoading(false);
     }
   }, [urlArea, hasUrlArea, hasCheckedUrl, isLoadingUrlArea, latestTimePeriodId, hasPeriodFailed, isFetchingPeriod]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const updateUrlWithArea = useCallback((areaId: number) => {
-    if (!ownsAreaParam(pathname)) return;
+    if (!pathname.startsWith('/dashboard')) return;
     const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
     params.set('area', areaId.toString());
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
@@ -228,6 +228,9 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
 
   const setOrganisation = useCallback((area: Area) => {
     // Pickers list latest-period areas, so a chosen area needs no retirement check
+    if (latestTimePeriodId) {
+      queryClient.setQueryData(['areaDetails', area.AreaID, latestTimePeriodId], area);
+    }
     setValidatedAreaId(area.AreaID);
     setRetiredArea(null);
     setOrganisationState(area);
@@ -251,7 +254,7 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
     } catch {
       // Storage failed, continue without persistence
     }
-  }, [updateUrlWithArea]);
+  }, [updateUrlWithArea, queryClient, latestTimePeriodId]);
 
   const clearOrganisation = useCallback(() => {
     setOrganisationState(null);
@@ -386,7 +389,8 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
         setOrganisation,
         clearOrganisation,
         isEngland,
-        isLoading: isLoading || isValidating || isValidatingBaseline,
+        requestedAreaId: urlAreaId,
+        isLoading: isLoading || isValidating || isValidatingBaseline || isLoadingUrlArea,
         baseline,
         setBaseline,
         resetBaseline,
@@ -395,6 +399,9 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
         dismissRetiredArea,
       }}
     >
+      <Suspense fallback={null}>
+        <AreaParamObserver onChange={setUrlAreaId} />
+      </Suspense>
       {children}
     </OrganisationContext.Provider>
   );

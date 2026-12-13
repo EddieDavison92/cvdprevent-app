@@ -4,7 +4,7 @@ import { FeedbackDialog } from './feedback-dialog';
 const SITE_LINKS = [
   { href: '/indicators', label: 'Indicators' },
   { href: '/benchmarks', label: 'Benchmarks' },
-  { href: '/skills', label: 'Use with AI' },
+  { href: '/skills', label: 'Ask AI' },
 ] as const;
 
 const footerLinkClassName =

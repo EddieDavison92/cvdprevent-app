@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { ApiUnavailable } from '@/components/api-status-banner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
@@ -22,7 +23,7 @@ import { SYSTEM_LEVELS, type Area } from '@/lib/api/types';
 import { SYSTEM_LEVEL_NAMES } from '@/lib/constants/geography';
 import { Check, CornerDownLeft, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { findKnownParentArea } from '@/lib/utils/geography';
+import { findKnownParentArea, searchAreas } from '@/lib/utils/geography';
 
 interface AreaChangeDialogProps {
   compact?: boolean;
@@ -45,8 +46,8 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const { organisation, setOrganisation } = useOrganisation();
-  const { data: latestPeriod } = useLatestTimePeriod('standard');
-  const { areasByLevel, isLoading } = useAllAreas(open ? latestPeriod?.TimePeriodID : undefined);
+  const { data: latestPeriod, isError: periodFailed } = useLatestTimePeriod('standard');
+  const { areasByLevel, isLoading, isError: searchFailed } = useAllAreas(open ? latestPeriod?.TimePeriodID : undefined);
 
   const { allAreas, areaById } = useMemo(() => {
     const areas = [ENGLAND_AREA];
@@ -60,16 +61,10 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
     return { allAreas: areas, areaById: lookup };
   }, [areasByLevel]);
 
-  const results = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    if (search.length < 2) return [];
-
-    return allAreas.filter((area) => {
-      const parent = findKnownParentArea(area, areaById);
-      return area.AreaName.toLowerCase().includes(search)
-        || parent?.AreaName.toLowerCase().includes(search);
-    }).slice(0, 30);
-  }, [allAreas, areaById, query]);
+  const results = useMemo(
+    () => searchAreas(allAreas, areaById, query).slice(0, 30),
+    [allAreas, areaById, query],
+  );
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
@@ -81,8 +76,7 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
 
   const handleSelect = (area: Area) => {
     setOrganisation(area);
-    setOpen(false);
-    setQuery('');
+    handleOpenChange(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -124,7 +118,7 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
           <SearchField
             autoFocus
             role="combobox"
-            aria-expanded={hasQuery}
+            aria-expanded={results.length > 0 && !isLoading}
             aria-controls={listboxId}
             aria-activedescendant={results[activeIndex] ? `${listboxId}-${results[activeIndex].AreaID}` : undefined}
             value={query}
@@ -133,7 +127,7 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Search by region, ICB, sub-ICB or PCN name…"
+            placeholder="Search by name or area code"
             aria-label="Search areas"
             trailing={
               results.length > 0 ? (
@@ -144,13 +138,14 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
                   </Kbd>
                 </>
               ) : (
-                <span className="text-[11px] text-gray-400">{LEVEL_HINTS.join(' · ')}</span>
+                <span className="text-[11px] text-gray-600">{LEVEL_HINTS.join(' · ')}</span>
               )
             }
           />
         </div>
 
         <div ref={resultsRef} className="max-h-[55vh] min-h-40 overflow-y-auto pb-1">
+          {(periodFailed || searchFailed) && <ApiUnavailable className="m-3" />}
           {isLoading && hasQuery ? (
             <SearchResultsSkeleton />
           ) : !hasQuery ? (
@@ -159,7 +154,7 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
               <p className="mt-1 text-xs">Type at least 2 characters.</p>
             </SearchEmptyState>
           ) : results.length === 0 ? (
-            <SearchEmptyState>No areas found for &ldquo;{query}&rdquo;</SearchEmptyState>
+            !periodFailed && !searchFailed && <SearchEmptyState>No areas found for &ldquo;{query}&rdquo;</SearchEmptyState>
           ) : (
             <>
               <SearchGroupLabel>
@@ -174,13 +169,11 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
                   const isCurrent = organisation?.AreaID === area.AreaID;
                   const isActive = i === activeIndex;
                   return (
-                    <li
-                      key={area.AreaID}
-                      id={`${listboxId}-${area.AreaID}`}
-                      role="option"
-                      aria-selected={isActive}
-                    >
+                    <li key={area.AreaID} role="presentation">
                       <SearchResultRow
+                        role="option"
+                        aria-selected={isActive}
+                        id={`${listboxId}-${area.AreaID}`}
                         data-index={i}
                         tabIndex={-1}
                         active={isActive}
@@ -190,7 +183,7 @@ export function AreaChangeDialog({ compact = false, className }: AreaChangeDialo
                           <LevelBadge active={isActive}>{SYSTEM_LEVEL_NAMES[area.SystemLevelID] ?? 'Area'}</LevelBadge>
                         }
                         title={getAreaDisplayName(area)}
-                        subtitle={parent ? getAreaDisplayName(parent) : undefined}
+                        subtitle={[parent && getAreaDisplayName(parent), area.AreaCode].filter(Boolean).join(' · ')}
                         trailing={
                           isCurrent ? (
                             <span className="inline-flex flex-shrink-0 items-center gap-1 text-xs font-medium text-nhs-blue">

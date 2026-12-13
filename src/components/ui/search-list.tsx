@@ -54,9 +54,9 @@ export function SearchField({ size = 'md', trailing, className, ...props }: Sear
         autoComplete="off"
         spellCheck={false}
         className={cn(
-          'w-full min-w-0 bg-transparent pl-12 text-base text-gray-900 outline-none placeholder:text-gray-400',
+          'w-full min-w-0 bg-transparent pl-12 text-base text-gray-900 outline-none placeholder:text-gray-600',
           size === 'lg' ? 'h-14' : 'h-12',
-          trailing ? 'pr-24' : 'pr-4',
+          trailing ? 'pr-4 sm:pr-24' : 'pr-4',
           className
         )}
         {...props}
@@ -74,7 +74,7 @@ export function SearchGroupLabel({ className, children, ...props }: React.Compon
   return (
     <div
       className={cn(
-        'flex items-center justify-between px-4 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wider text-gray-400',
+        'flex items-center justify-between px-4 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wider text-gray-600',
         className
       )}
       {...props}
@@ -88,7 +88,7 @@ export function LevelBadge({ active, className, children }: { active?: boolean; 
   return (
     <span
       className={cn(
-        'inline-flex h-8 w-14 flex-shrink-0 items-center justify-center rounded-md text-[10px] font-semibold uppercase tracking-wide transition-colors',
+        'inline-flex h-8 w-14 flex-shrink-0 items-center justify-center rounded-md text-[11px] font-semibold uppercase tracking-wide transition-colors',
         active ? 'bg-nhs-blue text-white' : 'bg-nhs-blue/10 text-nhs-blue',
         className
       )}
@@ -135,7 +135,7 @@ export function SearchResultRow({ active, leading, title, subtitle, trailing, cl
       {leading}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-gray-900">{title}</span>
-        {subtitle && <span className="block truncate text-xs text-gray-500">{subtitle}</span>}
+        {subtitle && <span className="block truncate text-xs text-gray-600">{subtitle}</span>}
       </span>
       {trailing ?? (
         <ArrowRight

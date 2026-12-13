@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -21,7 +21,7 @@ import { SYSTEM_LEVELS, type Area } from '@/lib/api/types';
 import { ENGLAND_AREA_ID, ENGLAND_DASHBOARD_HREF, SYSTEM_LEVEL_NAMES } from '@/lib/constants/geography';
 import { Clock3, CornerDownLeft } from 'lucide-react';
 import { ApiUnavailable } from '@/components/api-status-banner';
-import { findKnownParentArea } from '@/lib/utils/geography';
+import { findKnownParentArea, searchAreas } from '@/lib/utils/geography';
 
 const MAX_RESULTS = 20;
 
@@ -46,12 +46,6 @@ export function OrganisationSearch() {
   const { organisation, setOrganisation, isLoading: isLoadingOrg } = useOrganisation();
   const [search, setSearch] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-
-  useEffect(() => {
-    if (!isLoadingOrg && organisation) {
-      router.push(`/dashboard?area=${organisation.AreaID}`);
-    }
-  }, [isLoadingOrg, organisation, router]);
 
   const {
     data: latestPeriod,
@@ -85,21 +79,10 @@ export function OrganisationSearch() {
     return undefined;
   }, [parentLookup]);
 
-  const filteredAreas = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (q.length < 2) return [];
-    const direct: Area[] = [];
-    const children: Area[] = [];
-    for (const area of allOrgs) {
-      const name = area.AreaName.toLowerCase();
-      if (name.includes(q) || area.AreaCode.toLowerCase() === q || area.AreaOdsCode?.toLowerCase() === q) {
-        direct.push(area);
-      } else if (getParentName(area)?.toLowerCase().includes(q)) {
-        children.push(area);
-      }
-    }
-    return [...direct, ...children];
-  }, [allOrgs, search, getParentName]);
+  const filteredAreas = useMemo(
+    () => searchAreas(allOrgs, parentLookup, search),
+    [allOrgs, parentLookup, search],
+  );
 
   const visibleAreas = filteredAreas.slice(0, MAX_RESULTS);
   const resultsRef = useActiveResultScroll<HTMLUListElement>(visibleAreas[activeIndex]?.AreaID);
@@ -151,7 +134,7 @@ export function OrganisationSearch() {
           size="lg"
           autoFocus
           role="combobox"
-          aria-expanded={showResultsPanel}
+          aria-expanded={visibleAreas.length > 0 && !isLoadingAreas}
           aria-controls={listboxId}
           aria-activedescendant={visibleAreas[activeIndex] ? `${listboxId}-${visibleAreas[activeIndex].AreaCode}` : undefined}
           placeholder="Search by name or area code"
@@ -187,7 +170,7 @@ export function OrganisationSearch() {
               </div>
             )}
 
-            {isLoadingAreas ? (
+            {showSlowApiHint ? (
               <SearchResultsSkeleton />
             ) : visibleAreas.length > 0 ? (
               <>
@@ -210,13 +193,11 @@ export function OrganisationSearch() {
                     const parentName = getParentName(area);
                     const isActive = i === activeIndex;
                     return (
-                      <li
-                        key={area.AreaCode}
-                        id={`${listboxId}-${area.AreaCode}`}
-                        role="option"
-                        aria-selected={isActive}
-                      >
+                      <li key={area.AreaCode} role="presentation">
                         <SearchResultRow
+                          role="option"
+                          aria-selected={isActive}
+                          id={`${listboxId}-${area.AreaCode}`}
                           data-index={i}
                           tabIndex={-1}
                           active={isActive}
@@ -259,6 +240,13 @@ export function OrganisationSearch() {
           </Link>
           .
         </p>
+      )}
+      {!showResultsPanel && !isLoadingOrg && organisation && organisation.AreaID !== ENGLAND_AREA_ID && (
+        <Link href={`/dashboard?area=${organisation.AreaID}`}
+          className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-nhs-blue hover:underline">
+          <Clock3 aria-hidden className="size-4 shrink-0" />
+          Return to {getAreaDisplayName(organisation)}
+        </Link>
       )}
     </section>
   );

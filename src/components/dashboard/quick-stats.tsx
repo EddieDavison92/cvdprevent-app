@@ -41,14 +41,14 @@ export function QuickStats({
 
   const segments: Segment[] = isEngland
     ? [
-        { label: 'Improving', count: improvingCount, bar: 'bg-nhs-green', text: 'text-nhs-green' },
+        { label: 'Improving', count: improvingCount, bar: 'bg-nhs-green', text: 'text-emerald-800' },
         { label: 'Stable', count: stableCount, bar: 'bg-gray-300', text: 'text-gray-600' },
-        { label: 'Declining', count: decliningCount, bar: 'bg-nhs-red', text: 'text-nhs-red' },
+        { label: 'Declining', count: decliningCount, bar: 'bg-nhs-red', text: 'text-red-700' },
       ]
     : [
-        { label: `Favourable vs ${baselineName}`, count: favourableCount, bar: 'bg-nhs-green', text: 'text-nhs-green' },
+        { label: `Favourable vs ${baselineName}`, count: favourableCount, bar: 'bg-nhs-green', text: 'text-emerald-800' },
         { label: `In line with ${baselineName}`, count: atCount, bar: 'bg-gray-300', text: 'text-gray-600' },
-        { label: `Unfavourable vs ${baselineName}`, count: unfavourableCount, bar: 'bg-nhs-red', text: 'text-nhs-red' },
+        { label: `Unfavourable vs ${baselineName}`, count: unfavourableCount, bar: 'bg-nhs-red', text: 'text-red-700' },
       ];
 
   const total = segments.reduce((sum, s) => sum + s.count, 0);

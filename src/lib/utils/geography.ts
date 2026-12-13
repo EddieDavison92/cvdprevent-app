@@ -17,6 +17,25 @@ export function findKnownParentArea(area: Area, areaById: Map<number, Area>): Ar
   return undefined;
 }
 
+/** Put direct matches before results found through a parent organisation. */
+export function searchAreas(areas: Area[], lookup: Map<number, Area>, query: string): Area[] {
+  const term = query.trim().toLowerCase();
+  if (term.length < 2) return [];
+  const exact: Area[] = [];
+  const direct: Area[] = [];
+  const children: Area[] = [];
+  for (const area of areas) {
+    if (area.AreaCode.toLowerCase() === term || area.AreaOdsCode?.toLowerCase() === term) {
+      exact.push(area);
+    } else if (area.AreaName.toLowerCase().includes(term)) {
+      direct.push(area);
+    } else if (findKnownParentArea(area, lookup)?.AreaName.toLowerCase().includes(term)) {
+      children.push(area);
+    }
+  }
+  return [...exact, ...direct, ...children];
+}
+
 export function buildGeographyTree(areasByLevel: Map<number, Area[]>): GeographyNode | null {
   // England is the root
   const englandNode: GeographyNode = {

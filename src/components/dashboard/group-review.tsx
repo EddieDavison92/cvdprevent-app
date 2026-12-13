@@ -92,7 +92,7 @@ export function GroupReview({ indicator, name, comparison, baseline, window, per
         </div>
         <p className="mt-4 text-xs leading-5 text-slate-600">
           Ranges show published confidence intervals. Eligible is the group denominator.
-          {comparison && ' Gap compares the same group in both areas.'} Changes are in percentage points (pp).
+          {comparison && ' Gap is the local result minus the comparison for the same group.'} Changes are in percentage points (pp).
           These results are unadjusted and may reflect differences in population mix.
         </p>
       </DialogContent>

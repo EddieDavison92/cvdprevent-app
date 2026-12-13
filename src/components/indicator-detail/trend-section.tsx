@@ -149,7 +149,7 @@ export function TrendSection({
       ...(timePeriod ? [['Period', timePeriod] as [string, string]] : []),
     ],
     fullscreen: {
-      title: 'Performance Over Time',
+      title: 'Performance over time',
       description: indicator.IndicatorShortName,
       chart: (
         <LineChart
@@ -169,7 +169,7 @@ export function TrendSection({
       <CardHeader className={compact ? 'gap-0 px-0' : 'gap-1'}>
         <div className="flex flex-wrap items-center justify-between">
           <CardTitle className={compact ? 'text-sm' : 'text-lg'}>Performance over time</CardTitle>
-          {hasData && actions}
+          {hasData && !isLoading && actions}
         </div>
         {!compact && <CardDescription className="text-xs">
           {indicator.IndicatorShortName}
@@ -177,7 +177,7 @@ export function TrendSection({
       </CardHeader>
       <CardContent className={compact ? 'px-0' : undefined}>
         {isLoading ? (
-          <div className="flex h-[300px] items-center justify-center text-gray-400">
+          <div className="flex h-[300px] items-center justify-center text-gray-600">
             Loading...
           </div>
         ) : !hasData ? (

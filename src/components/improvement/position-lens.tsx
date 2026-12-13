@@ -83,7 +83,7 @@ function QuadrantChart({ rows, areaName, systemLevelName, numbers }: { rows: Len
 
   return (
     <div className="px-2 pt-2 sm:px-4">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full overflow-visible" role="img" aria-label={`${areaName}: each indicator by position among ${systemLevelName} and latest change`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full overflow-visible" role="group" aria-label={`${areaName}: each indicator by position among ${systemLevelName} and latest change`}>
         <rect x={PAD.left} y={PAD.top} width={midX - PAD.left} height={midY - PAD.top} fill="#F9FAFB" />
         <rect x={midX} y={PAD.top} width={W - PAD.right - midX} height={midY - PAD.top} fill="#F0F7F4" />
         <rect x={PAD.left} y={midY} width={midX - PAD.left} height={H - PAD.bottom - midY} fill="#FDF3EC" />
@@ -95,12 +95,12 @@ function QuadrantChart({ rows, areaName, systemLevelName, numbers }: { rows: Len
         <line x1={midX} x2={midX} y1={PAD.top} y2={H - PAD.bottom} stroke="#D1D5DB" strokeWidth={1.5} />
         <line x1={PAD.left} x2={W - PAD.right} y1={midY} y2={midY} stroke="#D1D5DB" strokeWidth={1.5} />
         {[0, 25, 50, 75, 100].map((tick) => (
-          <text key={tick} x={sx(tick)} y={H - PAD.bottom + 16} textAnchor="middle" className="fill-gray-400 text-[11px]">
+          <text key={tick} x={sx(tick)} y={H - PAD.bottom + 16} textAnchor="middle" className="fill-gray-600 text-[11px]">
             {tick === 0 ? 'worst' : tick === 100 ? 'best' : tick === 50 ? 'median' : `${tick}%`}
           </text>
         ))}
         {[-1, 0, 1].map((tick) => (
-          <text key={tick} x={PAD.left - 8} y={sy(tick) + 4} textAnchor="end" className="fill-gray-400 text-[11px]">
+          <text key={tick} x={PAD.left - 8} y={sy(tick) + 4} textAnchor="end" className="fill-gray-600 text-[11px]">
             {tick === 0 ? 'no change' : tick > 0 ? '+1 spread' : '−1 spread'}
           </text>
         ))}
@@ -117,11 +117,17 @@ function QuadrantChart({ rows, areaName, systemLevelName, numbers }: { rows: Len
             <Link
               key={id}
               href={buildUrl(`/dashboard/${id}`, searchParams)}
+              onFocus={event => {
+                const box = event.currentTarget.getBoundingClientRect();
+                setHover({ row, x: box.right, y: box.top });
+              }}
+              onBlur={() => setHover(null)}
+              onKeyDown={event => { if (event.key === 'Escape') setHover(null); }}
               onMouseEnter={show(row)}
               onMouseMove={show(row)}
               onMouseLeave={() => setHover(null)}
-              className="focus:outline-none"
-              aria-label={cleanIndicatorName(row.indicator.IndicatorShortName)}
+              className="focus-visible:outline-2 focus-visible:outline-nhs-blue"
+              aria-label={[(number || null), cleanIndicatorName(row.indicator.IndicatorShortName), QUADRANT_LABEL[quadrantOf(row)]].filter(Boolean).join(' · ')}
             >
               <circle
                 cx={cx}
@@ -133,7 +139,7 @@ function QuadrantChart({ rows, areaName, systemLevelName, numbers }: { rows: Len
                 strokeWidth={1.5}
               />
               {number && (
-                <text x={cx} y={cy + 3.5} textAnchor="middle" className="fill-white font-mono text-[10px] font-semibold" fillOpacity={dimmed ? 0.5 : 1} pointerEvents="none">
+                <text x={cx} y={cy + 3.5} textAnchor="middle" className="fill-white font-mono text-[11px] font-semibold" fillOpacity={dimmed ? 0.5 : 1} pointerEvents="none">
                   {number}
                 </text>
               )}
@@ -144,13 +150,13 @@ function QuadrantChart({ rows, areaName, systemLevelName, numbers }: { rows: Len
       <div className="mb-4 mt-1 flex flex-wrap gap-x-4 gap-y-1 px-2 text-[11px] text-gray-500">
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-nhs-blue" aria-hidden />Numbered: behind the median, listed in the same order below</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-nhs-mid-grey" aria-hidden />Ahead of the median</span>
-        <span>Hover for detail, click to open the indicator</span>
+        <span>Hover or focus for details. Select a point to open the indicator.</span>
       </div>
       {hover && (
         <div
           role="tooltip"
           className="pointer-events-none fixed z-50 max-w-xs rounded-md border border-gray-200 bg-white px-3 py-2 text-xs shadow-lg"
-          style={{ left: hover.x + 14, top: hover.y + 14 }}
+          style={{ left: Math.max(8, Math.min(hover.x + 14, window.innerWidth - 328)), top: Math.max(8, Math.min(hover.y + 14, window.innerHeight - 152)) }}
         >
           <p className="font-semibold text-gray-900">{cleanIndicatorName(hover.row.indicator.IndicatorShortName)}</p>
           <p className="mt-1 tabular-nums text-gray-700">
@@ -175,8 +181,13 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
   const { groups, numbers, plottable } = useMemo(() => {
     const numbers = new Map<number, number>();
     if (!hasPeers) {
-      const sorted = [...rows].sort((a, b) => (a.favourableChange ?? Infinity) - (b.favourableChange ?? Infinity));
-      return { groups: [{ key: 'none', label: 'Direction of travel, largest unfavourable change first', rows: sorted }], numbers, plottable: [] as LensRow[] };
+      const directional = rows.filter(row => !row.isRecordedPrevalence)
+        .sort((a, b) => (a.favourableChange ?? Infinity) - (b.favourableChange ?? Infinity));
+      const groups = [
+        { key: 'none', label: 'Largest unfavourable change first', rows: directional },
+        { key: 'prevalence', label: 'Recorded prevalence', rows: rows.filter(row => row.isRecordedPrevalence) },
+      ].filter(group => group.rows.length);
+      return { groups, numbers, plottable: [] as LensRow[] };
     }
     const plottable: LensRow[] = [];
     const byKey = new Map<string, LensRow[]>();
@@ -217,7 +228,7 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
     const fmt = row.indicator.FormatDisplayName;
     const number = numbers.get(row.indicator.IndicatorID);
     const trendColor = row.trend.status === 'improving' ? NHS_COLORS.green : row.trend.status === 'deteriorating' ? NHS_COLORS.orange : NHS_COLORS.midGrey;
-    const trendTone = row.trend.status === 'improving' ? 'text-nhs-green' : row.trend.status === 'deteriorating' ? 'text-nhs-orange' : 'text-gray-500';
+    const trendTone = row.trend.status === 'improving' ? 'text-emerald-800' : row.trend.status === 'deteriorating' ? 'text-amber-800' : 'text-gray-500';
     const trendLabel = row.trend.change === null
       ? 'Not enough history'
       : row.trend.status === 'stable'
@@ -227,14 +238,14 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
           : `${row.trend.status === 'improving' ? 'Improving' : 'Deteriorating'} ${formatDiff(row.trend.change, fmt)}`;
     const peer = row.peer;
     let peerLabel = 'Peer range not published';
-    let peerTone = 'text-gray-400';
+    let peerTone = 'text-gray-600';
     if (peer) {
       const gapText = formatAbsDiff(peer.gap, fmt);
       const percentile = formatPeerPercentilePhrase(row.position, systemLevelName);
       if (peer.status === 'recording') { peerLabel = `${gapText} ${peer.gap < 0 ? 'lower' : 'higher'} recording`; peerTone = 'text-gray-500'; }
       else if (peer.status === 'similar') { peerLabel = percentile ? `Similar to peers · ${percentile}` : 'Similar to peers'; peerTone = 'text-gray-500'; }
-      else if (peer.status === 'favourable') { peerLabel = percentile ? `${gapText} ahead · ${percentile}` : `${gapText} ahead`; peerTone = 'text-nhs-green'; }
-      else { peerLabel = percentile ? `${gapText} behind · ${percentile}` : `${gapText} behind`; peerTone = 'text-nhs-red'; }
+      else if (peer.status === 'favourable') { peerLabel = percentile ? `${gapText} ahead · ${percentile}` : `${gapText} ahead`; peerTone = 'text-emerald-800'; }
+      else { peerLabel = percentile ? `${gapText} behind · ${percentile}` : `${gapText} behind`; peerTone = 'text-red-700'; }
     }
     const gapLabel = row.gapDirection === null || row.gapNow === null
       ? null
@@ -254,7 +265,7 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
             <MobileLabel>Our result</MobileLabel>
             <span>
               <span className="block text-sm font-semibold tabular-nums text-gray-900">{formatValue(row.value, fmt)}</span>
-              {peer && <span className="block text-[10px] tabular-nums text-gray-400">median {formatValue(peer.median, fmt)}</span>}
+              {peer && <span className="block text-[11px] tabular-nums text-gray-600">median {formatValue(peer.median, fmt)}</span>}
             </span>
           </div>
           {hasPeers && (
@@ -274,7 +285,7 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
               {row.series.filter((value) => value !== null).length >= 2 && (
                 <TrendSparkline values={row.series} reference={hasPeers ? row.medianSeries : undefined} color={trendColor} className="shrink-0" />
               )}
-              <span className={cn('text-xs font-medium', row.gapDirection === 'closing' ? 'text-nhs-green' : row.gapDirection === 'widening' ? 'text-nhs-orange' : 'text-gray-500')}>
+              <span className={cn('text-xs font-medium', row.gapDirection === 'closing' ? 'text-emerald-800' : row.gapDirection === 'widening' ? 'text-amber-800' : 'text-gray-500')}>
                 {gapLabel ?? (hasPeers ? 'No median history' : '')}
               </span>
             </span>
@@ -294,7 +305,7 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
       <LensHeader
         title={hasPeers ? `Every indicator by position among ${systemLevelName} and latest change` : 'Direction of travel since the last published period'}
         description={hasPeers
-          ? `Right means ahead of more ${systemLevelName}. Up means moving the right way. Numbered points are behind the median; the list below uses the same numbers. Indicators without a published peer range are listed separately.`
+          ? `Right means ahead of more ${systemLevelName}. Up means moving the right way. Numbered points are behind the median. The list below uses the same numbers. Indicators without a published peer range are listed separately.`
           : 'England has no peers, so this shows movement only. Largest unfavourable change first.'}
       />
       {hasPeers && plottable.length > 0 && (
@@ -310,7 +321,7 @@ export function PositionLens({ rows, areaName, systemLevelName, hasPeers }: Posi
       ) : groups.map((group) => (
         <section key={group.key} aria-label={group.label}>
           <div className="border-y border-gray-100 bg-gray-50/70 px-4 py-2 text-xs font-semibold text-gray-700 sm:px-5">
-            {group.label} <span className="font-normal text-gray-400">{group.rows.length}</span>
+            {group.label} <span className="font-normal text-gray-600">{group.rows.length}</span>
           </div>
           <ColumnHeadings columns={columns} labels={hasPeers ? ['Indicator', '>Our result', 'Peers', 'Against the median', 'Latest change', ''] : ['Indicator', '>Our result', 'Trend', 'Latest change', '']} />
           <ul className="divide-y divide-gray-100">{group.rows.map(renderRow)}</ul>

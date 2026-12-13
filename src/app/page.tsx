@@ -29,7 +29,7 @@ const EXPLORE_LINKS = [
     href: '/benchmarks',
   },
   {
-    label: 'Ask with AI',
+    label: 'Ask AI',
     description: 'Query data in ChatGPT or Claude',
     icon: Bot,
     iconClass: 'bg-nhs-blue/10 text-nhs-blue',

@@ -155,6 +155,7 @@ export const BarChart = memo(forwardRef<ReactECharts, BarChartProps>(function Ba
       ? {
           type: 'value',
           name: isNarrow ? undefined : yAxisLabel,
+          splitNumber: isNarrow ? 3 : 5,
           nameLocation: 'middle',
           nameGap: AXIS_NAME_GAP,
           nameMoveOverlap: true,
@@ -165,6 +166,7 @@ export const BarChart = memo(forwardRef<ReactECharts, BarChartProps>(function Ba
           splitLine: nhsEChartsTheme.xAxis.splitLine,
           axisLabel: {
             ...nhsEChartsTheme.xAxis.axisLabel,
+            hideOverlap: true,
             ...(isNarrow ? { fontSize: 10 } : {}),
             formatter: (value: number) => stripTrailingZeros(formatValue(value)),
           },

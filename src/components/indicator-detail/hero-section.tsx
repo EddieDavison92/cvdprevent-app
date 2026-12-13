@@ -59,9 +59,9 @@ export function HeroSection({
   const trendTone = recordedPrevalence ? 'neutral' : trendIsGood ? 'good' : trendIsBad ? 'bad' : 'neutral';
 
   const tone = {
-    good: { card: 'border-green-100 bg-green-50/60', value: 'text-green-700', sub: 'text-green-700/70' },
-    bad: { card: 'border-red-100 bg-red-50/60', value: 'text-red-700', sub: 'text-red-700/70' },
-    neutral: { card: 'bg-gray-50', value: 'text-gray-900', sub: 'text-gray-500' },
+    good: { card: 'border-green-100 bg-green-50/60', value: 'text-green-700', sub: 'text-green-800' },
+    bad: { card: 'border-red-100 bg-red-50/60', value: 'text-red-700', sub: 'text-red-800' },
+    neutral: { card: 'bg-gray-50', value: 'text-gray-900', sub: 'text-gray-600' },
   } as const;
 
   const isPercent = indicator.FormatDisplayName.includes('%');
@@ -75,18 +75,18 @@ export function HeroSection({
   const unit = !isPercent && indicator.AxisCharacter ? indicator.AxisCharacter : null;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className={cn('grid gap-3 sm:grid-cols-2', !isEngland && 'lg:grid-cols-3')}>
       {/* Area value */}
       <Card className="border-nhs-blue/20 bg-nhs-blue py-0 text-white">
         <CardContent className="px-4 py-3">
-          <div className="flex items-baseline justify-between gap-2 text-xs text-white/75">
+          <div className="flex items-baseline justify-between gap-2 text-xs text-white/90">
             <span className="truncate font-medium">{isEngland ? 'England' : areaName}</span>
             {timePeriodLabel && <span className="shrink-0">{timePeriodLabel}</span>}
           </div>
           <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-2xl font-bold tabular-nums">{hasValue ? fmt(areaData!.Value!) : 'N/A'}</span>
-            {unit && <span className="text-xs text-white/75">{unit}</span>}
-            {countsLine && <span className="text-xs text-white/75">{countsLine}</span>}
+            {unit && <span className="text-xs text-white/90">{unit}</span>}
+            {countsLine && <span className="text-xs text-white/90">{countsLine}</span>}
           </div>
         </CardContent>
       </Card>
@@ -95,7 +95,7 @@ export function HeroSection({
       {!isEngland && (
         <Card className={cn('py-0', tone[gapTone].card)}>
           <CardContent className="px-4 py-3">
-            <div className="text-xs font-medium text-gray-500">vs {baselineName}</div>
+            <div className="text-xs font-medium text-gray-600">vs {baselineName}</div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className={cn('text-2xl font-bold tabular-nums', tone[gapTone].value)}>
                 {gap === null ? '—' : gapIsSignificant ? formatDiff(gap, indicator.FormatDisplayName) : 'Similar'}
@@ -111,7 +111,7 @@ export function HeroSection({
       {/* Trend */}
       <Card className={cn('py-0', tone[trendTone].card)}>
         <CardContent className="px-4 py-3">
-          <div className="flex items-center gap-1 text-xs font-medium text-gray-500">
+          <div className="flex items-center gap-1 text-xs font-medium text-gray-600">
             <TrendIcon className="h-3.5 w-3.5" aria-hidden />
             Trend
           </div>

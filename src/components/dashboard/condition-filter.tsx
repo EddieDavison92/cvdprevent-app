@@ -19,9 +19,10 @@ export function ConditionFilter({
   return (
     <div className="mb-4 rounded-lg border border-gray-200 bg-white px-4 py-3">
       <div className="-mx-1 overflow-x-auto [scrollbar-width:thin] sm:overflow-visible">
-        <div className="flex w-max min-w-full items-center gap-2 px-1 sm:w-auto sm:flex-wrap">
+        <div role="group" aria-label="Condition" className="flex w-max min-w-full items-center gap-2 px-1 sm:w-auto sm:flex-wrap">
           <span className="mr-1 shrink-0 text-xs font-medium text-gray-500">Condition</span>
           <button
+            aria-pressed={selectedCondition === null}
             onClick={() => onSelectCondition(null)}
             className={cn(
               'shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors',
@@ -35,6 +36,7 @@ export function ConditionFilter({
           {conditions.map((condition) => (
             <button
               key={condition}
+              aria-pressed={selectedCondition === condition}
               onClick={() => onSelectCondition(condition)}
               className={cn(
                 'shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors',

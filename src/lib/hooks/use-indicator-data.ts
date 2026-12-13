@@ -23,12 +23,6 @@ export function useIndicatorData(
     queryFn: () => getIndicatorData(indicatorId!, timePeriodId!, systemLevelId!, personsOnly),
     enabled: !!indicatorId && !!timePeriodId && !!systemLevelId,
     staleTime: 10 * 60 * 1000, // 10 minutes - data doesn't change frequently
-    // Reuse previous data only within the same system level: rows from another
-    // level would masquerade as the current level's comparison set
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[3] === systemLevelId && previousQuery?.queryKey[4] === personsOnly
-        ? previousData
-        : undefined,
   });
 }
 

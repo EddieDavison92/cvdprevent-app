@@ -303,7 +303,7 @@ export function buildGroupRows(rows: LensRow[], dimension: PopulationDimension):
       ))
       .sort((a, b) => a.MetricCategoryOrder - b.MetricCategoryOrder)
       .map((category): GroupCell => {
-        const value = category.Data.Value;
+        const value = category.Data.Value ?? null;
         const suppressed = value === null && /suppress/i.test(category.Data.ValueNote ?? '');
         const raw = value === null ? null : value - overallValue;
         return {
@@ -314,16 +314,20 @@ export function buildGroupRows(rows: LensRow[], dimension: PopulationDimension):
           isUnclassified: dimension.startsWith('Ethnicity') && UNCLASSIFIED.test(category.MetricCategoryName.trim()),
           order: category.MetricCategoryOrder,
         };
-      })
-      .filter((cell) => cell.value !== null || cell.suppressed);
+      });
 
     const classified = cells.filter((cell) => !cell.isUnclassified && cell.diff !== null);
     if (classified.length < 2) return [];
     const diffs = classified.map((cell) => cell.diff!);
     const worstDiff = Math.min(...diffs);
     const range = Math.max(...diffs) - worstDiff;
-    const gradient = ORDERED_DIMENSIONS.has(dimension)
-      ? classified[classified.length - 1].diff! - classified[0].diff!
+    // A missing endpoint must not turn the next group into the most or least deprived.
+    const first = cells[0];
+    const last = cells[cells.length - 1];
+    const hasEndpoints = !dimension.startsWith('Deprivation')
+      || (/^1\b/.test(first.label) && /^5\b/.test(last.label));
+    const gradient = ORDERED_DIMENSIONS.has(dimension) && hasEndpoints && first.diff != null && last.diff != null
+      ? last.diff - first.diff
       : null;
 
     return [{ row, overallValue, cells, worstDiff: worstDiff < 0 ? worstDiff : 0, gradient, range }];

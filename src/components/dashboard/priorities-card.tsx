@@ -88,7 +88,7 @@ export function PrioritiesCard({
       ) : !baselineIndicators.length ? (
         <p className="px-4 py-4 text-sm text-slate-600">No comparison data available for {baselineName}.</p>
       ) : priorities.length === 0 ? (
-        <div className="flex items-center gap-2 px-4 py-4 text-sm text-nhs-green">
+        <div className="flex items-center gap-2 px-4 py-4 text-sm text-emerald-800">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           No indicators meet the focus-signal criteria.
         </div>
@@ -130,12 +130,12 @@ export function PrioritiesCard({
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 lg:block lg:text-right">
-                    <span className="text-xs text-gray-400 lg:hidden">Area result</span>
+                    <span className="text-xs text-gray-600 lg:hidden">Area result</span>
                     <span className="text-sm font-semibold tabular-nums text-gray-900">{formatValue(value, fmt)}</span>
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-gray-400 lg:hidden">Peer position</span>
+                    <span className="text-xs text-gray-600 lg:hidden">Peer position</span>
                     <div className="w-full max-w-[10rem]">
                       <PeerRangeBar
                         value={value}
@@ -147,44 +147,44 @@ export function PrioritiesCard({
                         formatDisplayName={fmt}
                       />
                       <span className={cn(
-                        'mt-0.5 block text-[10px] font-medium',
-                        peerBand === 'worst' ? 'text-nhs-red' : 'text-amber-700',
+                        'mt-0.5 block text-[11px] font-medium',
+                        peerBand === 'worst' ? 'text-red-700' : 'text-amber-700',
                       )}>{peerLabel}</span>
                     </div>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 text-xs lg:block">
-                    <span className="text-gray-400 lg:hidden">Against {baselineName}</span>
+                    <span className="text-gray-600 lg:hidden">Against {baselineName}</span>
                     {gap === null || baselineValue === null ? (
-                      <span className="text-gray-400">Not available</span>
+                      <span className="text-gray-600">Not available</span>
                     ) : isRecordedPrevalence ? (
                       <span>
                         <span className="block font-medium text-gray-600">{formatAbsDiff(gap, fmt)} {gap < 0 ? 'lower' : 'higher'}</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : gapIsBad && comparisonIsClear ? (
                       <span>
-                        <span className="block font-medium text-nhs-red">{formatAbsDiff(gap, fmt)} worse</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="block font-medium text-red-700">{formatAbsDiff(gap, fmt)} worse</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : gapIsBad ? (
                       <span>
                         <span className="block font-medium text-gray-500">No clear difference</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     ) : (
                       <span>
-                        <span className="block font-medium text-nhs-green">{formatAbsDiff(gap, fmt)} better</span>
-                        <span className="mt-0.5 block tabular-nums text-[10px] text-gray-400">{baselineName} {formatValue(baselineValue, fmt)}</span>
+                        <span className="block font-medium text-emerald-800">{formatAbsDiff(gap, fmt)} better</span>
+                        <span className="mt-0.5 block tabular-nums text-[11px] text-gray-600">{baselineName} {formatValue(baselineValue, fmt)}</span>
                       </span>
                     )}
                   </div>
 
                   <div className={cn(
                     'flex items-baseline justify-between gap-2 text-xs font-medium lg:block',
-                    trendIsBad ? 'text-nhs-red' : trendDirection === 'flat' || trend === null ? 'text-gray-500' : 'text-nhs-green',
+                    trendIsBad ? 'text-red-700' : trendDirection === 'flat' || trend === null ? 'text-gray-500' : 'text-emerald-800',
                   )}>
-                    <span className="text-gray-400 lg:hidden">Recent change</span>
+                    <span className="text-gray-600 lg:hidden">Recent change</span>
                     <span>
                       {trendValues.length < 2 || trend === null
                         ? 'Not enough history'
