@@ -25,8 +25,6 @@ import { findKnownParentArea } from '@/lib/utils/geography';
 
 const MAX_RESULTS = 20;
 
-const LEVEL_HINTS = ['Region', 'ICB', 'Sub-ICB', 'PCN'];
-
 function shortAreaName(name: string) {
   return name
     .replace(/^NHS /, '')
@@ -88,19 +86,25 @@ export function OrganisationSearch() {
   }, [parentLookup]);
 
   const filteredAreas = useMemo(() => {
-    if (!search.trim() || search.length < 2) return [];
-    const q = search.toLowerCase();
-    return allOrgs.filter((area) => {
+    const q = search.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const direct: Area[] = [];
+    const children: Area[] = [];
+    for (const area of allOrgs) {
       const name = area.AreaName.toLowerCase();
-      const parentName = getParentName(area)?.toLowerCase() ?? '';
-      return name.includes(q) || parentName.includes(q);
-    });
+      if (name.includes(q) || area.AreaCode.toLowerCase() === q || area.AreaOdsCode?.toLowerCase() === q) {
+        direct.push(area);
+      } else if (getParentName(area)?.toLowerCase().includes(q)) {
+        children.push(area);
+      }
+    }
+    return [...direct, ...children];
   }, [allOrgs, search, getParentName]);
 
   const visibleAreas = filteredAreas.slice(0, MAX_RESULTS);
   const resultsRef = useActiveResultScroll<HTMLUListElement>(visibleAreas[activeIndex]?.AreaID);
 
-  const hasQuery = search.length >= 2;
+  const hasQuery = search.trim().length >= 2;
   const showSlowApiHint = hasQuery && (isLoadingPeriod || isLoadingAreas);
   const showApiError = isPeriodError || isAreasError;
   const showResultsPanel = hasQuery;
@@ -115,6 +119,7 @@ export function OrganisationSearch() {
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') setSearch('');
     if (visibleAreas.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -126,8 +131,6 @@ export function OrganisationSearch() {
       e.preventDefault();
       const area = visibleAreas[activeIndex];
       if (area) handleSelectArea(area);
-    } else if (e.key === 'Escape') {
-      setSearch('');
     }
   };
 
@@ -151,7 +154,8 @@ export function OrganisationSearch() {
           aria-expanded={showResultsPanel}
           aria-controls={listboxId}
           aria-activedescendant={visibleAreas[activeIndex] ? `${listboxId}-${visibleAreas[activeIndex].AreaCode}` : undefined}
-          placeholder="Search by region, ICB, sub-ICB or PCN name…"
+          placeholder="Search by name or area code"
+          className="pr-4 sm:pr-24"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -166,9 +170,7 @@ export function OrganisationSearch() {
                   <CornerDownLeft className="h-3 w-3" aria-hidden />
                 </Kbd>
               </>
-            ) : (
-              <span className="text-[11px] text-gray-400">{LEVEL_HINTS.join(' · ')}</span>
-            )
+            ) : null
           }
         />
 
@@ -226,7 +228,7 @@ export function OrganisationSearch() {
                             </LevelBadge>
                           }
                           title={shortAreaName(area.AreaName)}
-                          subtitle={parentName}
+                          subtitle={[parentName, area.AreaCode].filter(Boolean).join(' · ')}
                         />
                       </li>
                     );
@@ -246,7 +248,7 @@ export function OrganisationSearch() {
       </div>
 
       {!showResultsPanel && (
-        <p className="mt-3 text-center text-xs text-gray-500">
+        <p className="mt-3 text-sm text-slate-600">
           Type at least 2 characters, or{' '}
           <Link
             href={ENGLAND_DASHBOARD_HREF}

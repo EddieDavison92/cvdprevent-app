@@ -15,6 +15,7 @@ import {
 } from '@/components/dashboard';
 import { OverviewSkeleton, TrendsSkeleton, PathwaysSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { Footer } from '@/components/layout/footer';
+import { PeriodReview } from '@/components/dashboard/period-review';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { PathwayOverview } from '@/components/pathways';
@@ -132,11 +133,11 @@ export default function DashboardPage() {
 
   // Fetch baseline data for comparison (if not viewing same org as baseline)
   const shouldFetchBaseline = !isEngland && organisation?.AreaID !== baseline.AreaID;
-  const { data: baselineStandardIndicators, isLoading: isLoadingBaselineStd } = useAreaIndicators(
+  const { data: baselineStandardIndicators, isLoading: isLoadingBaselineStd, isError: isBaselineStdError } = useAreaIndicators(
     latestStandardPeriod?.TimePeriodID,
     shouldFetchBaseline ? baseline.AreaID : undefined
   );
-  const { data: baselineOutcomeIndicators, isLoading: isLoadingBaselineOut } = useAreaIndicators(
+  const { data: baselineOutcomeIndicators, isLoading: isLoadingBaselineOut, isError: isBaselineOutError } = useAreaIndicators(
     latestOutcomePeriod?.TimePeriodID,
     shouldFetchBaseline ? baseline.AreaID : undefined
   );
@@ -316,16 +317,27 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {isDataError && <ApiUnavailable />}
+          {(isDataError || isBaselineStdError || isBaselineOutError) && <ApiUnavailable />}
 
           {/* Tabbed Interface */}
           <Tabs value={currentTab} onValueChange={setCurrentTab}>
-            <TabsList variant="line" className="h-auto min-h-9 w-full justify-start overflow-x-auto border-b border-gray-200">
+            <TabsList variant="line" className="h-auto min-h-9 w-full justify-start overflow-x-auto border-b border-gray-200 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs">
               {!isEngland && <TabsTrigger value="overview" className="flex-none px-3">Overview</TabsTrigger>}
               <TabsTrigger value="trends" className="flex-none px-3">Trends</TabsTrigger>
               {!isEngland && <TabsTrigger value="pathways" className="flex-none px-3">Pathways</TabsTrigger>}
               <TabsTrigger value="indicators" className="flex-none px-3">{isEngland ? 'Indicators' : 'Improvement'}</TabsTrigger>
             </TabsList>
+
+            {currentTab === defaultTab && organisation && latestStandardPeriod && standardIndicators &&
+              (isEngland || baselineStandardIndicators) && (
+              <PeriodReview
+                key={`${organisation.AreaID}-${baseline.AreaID}`}
+                area={organisation}
+                indicators={standardIndicators}
+                period={latestStandardPeriod}
+                comparison={isEngland ? undefined : { name: baselineName, indicators: baselineStandardIndicators ?? [] }}
+              />
+            )}
 
             {/* Overview Tab - Sections (non-England only) */}
             {!isEngland && (
