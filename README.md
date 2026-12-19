@@ -97,12 +97,12 @@ The dashboard fetches the latest standard and outcome datasets for the selected 
 
 ## Local development
 
-Requirements: Node.js 20 or later, with Bun or npm.
+Use Node.js 26.x with Bun or npm.
 
 ```bash
 git clone https://github.com/EddieDavison92/cvdprevent-app.git
 cd cvdprevent-app
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
@@ -111,7 +111,7 @@ Open [http://localhost:3000](http://localhost:3000). The data explorer itself ne
 Equivalent npm commands also work:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -122,7 +122,7 @@ npm run dev
 | `bun run dev` | Start the Next.js development server |
 | `bun run build` | Create a production build |
 | `bun run lint` | Run ESLint |
-| `bun test` | Run the Vitest suite |
+| `bun run test` | Run the Vitest suite |
 | `bun run profile:data` | Profile live API coverage and mappings |
 
 Some tests and the data profile call the live CVDPREVENT API and require an internet connection.
